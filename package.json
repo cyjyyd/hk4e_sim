@@ -1,0 +1,23 @@
+{
+  "name": "wdgenkit-sdkserver",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-ready hk4e SDK login/dispatch server (Grasscutter-compatible, V3.2)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ioredis": "^5.4.1",
+    "mongodb": "^6.10.0",
+    "mysql2": "^3.11.0",
+    "nodemailer": "^9.0.5"
+  },
+  "optionalDependencies": {
+    "bcryptjs": "^2.4.3"
+  }
+}

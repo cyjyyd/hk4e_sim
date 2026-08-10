@@ -1,0 +1,16 @@
+{
+  "name": "wdgenkit-gm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WDGenKit 跨平台 GM 工具（Linux/Windows，支持 MUIP 域名）",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "mysql2": "^3.11.0",
+    "ssh2": "^1.16.0"
+  }
+}

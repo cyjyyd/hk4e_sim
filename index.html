@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WDGenKit · 平行世界线 · 还原神作</title>
+  <style>
+    :root{
+      --bg0:#070e1d; --bg1:#0c1930; --bg2:#102442;
+      --gold:#d4b46a; --gold-soft:#f0dcb0; --teal:#5bc0be; --teal-soft:#a7e3df;
+      --ink:#e9e2d0; --muted:#93a1b5;
+      --line:rgba(212,180,106,.28); --card-border:rgba(212,180,106,.34);
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; min-height:100vh; padding:40px 16px; color:var(--ink);
+      font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+      background:
+        radial-gradient(1100px 680px at 12% -12%, rgba(70,125,200,.24), transparent 60%),
+        radial-gradient(900px 620px at 108% 8%, rgba(91,192,190,.16), transparent 55%),
+        radial-gradient(820px 720px at 50% 118%, rgba(135,90,35,.20), transparent 62%),
+        linear-gradient(160deg,var(--bg0),var(--bg1) 55%,var(--bg2));
+      overflow-x:hidden;
+    }
+    body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0}
+    body::before{
+      background-image:
+        radial-gradient(1px 1px at 22px 33px, rgba(255,255,255,.85), transparent),
+        radial-gradient(1px 1px at 88px 122px, rgba(240,220,176,.8), transparent),
+        radial-gradient(1.4px 1.4px at 150px 48px, rgba(255,255,255,.7), transparent),
+        radial-gradient(1px 1px at 215px 155px, rgba(255,255,255,.6), transparent),
+        radial-gradient(1.2px 1.2px at 47px 178px, rgba(240,220,176,.7), transparent);
+      background-size:260px 260px; opacity:.30;
+      animation:twinkle 9s ease-in-out infinite alternate;
+    }
+    body::after{
+      background-image:
+        radial-gradient(1px 1px at 64px 74px, rgba(255,255,255,.65), transparent),
+        radial-gradient(1.3px 1.3px at 130px 190px, rgba(167,227,223,.6), transparent),
+        radial-gradient(1px 1px at 192px 96px, rgba(255,255,255,.5), transparent),
+        radial-gradient(1.1px 1.1px at 244px 170px, rgba(240,220,176,.55), transparent);
+      background-size:320px 320px; opacity:.18;
+      animation:twinkle 13s ease-in-out infinite alternate-reverse;
+    }
+    @keyframes twinkle{from{opacity:.12}to{opacity:.5}}
+    .bgimg{
+      position:fixed; inset:0; z-index:-1; pointer-events:none;
+      background:
+        linear-gradient(rgba(7,14,29,.72), rgba(7,14,29,.88)),
+        url('/assets/bg-1.jpg?v=2') center/cover no-repeat;
+    }
+    .wrap{position:relative;z-index:1;max-width:640px;margin:0 auto}
+    .brand{text-align:center;margin:0 0 28px}
+    .emblem{
+      width:64px;height:64px;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;
+      color:var(--gold);font-size:30px;border:1px solid var(--line);border-radius:50%;
+      background:radial-gradient(circle at 35% 30%, rgba(255,255,255,.14), rgba(255,255,255,.02) 60%);
+      box-shadow:0 0 28px rgba(212,180,106,.22), inset 0 0 14px rgba(212,180,106,.12);
+      animation:float 5s ease-in-out infinite;
+    }
+    @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+    .brand h1{
+      margin:0; font-family:Georgia,"Noto Serif SC","STSong",serif; font-weight:600;
+      font-size:26px; letter-spacing:8px; color:var(--gold-soft);
+      text-shadow:0 0 22px rgba(212,180,106,.35);
+    }
+    .brand .sub{color:var(--muted);font-size:12px;letter-spacing:4px;margin-top:8px}
+    .brand-line{width:150px;height:1px;margin:16px auto 0;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
+    .card{
+      position:relative; background:rgba(255,255,255,.055); border:1px solid var(--card-border);
+      border-radius:16px; padding:26px 28px; margin-bottom:18px;
+      box-shadow:0 20px 55px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.06);
+      backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+    }
+    .card::before,.card::after{
+      content:""; position:absolute; width:30px; height:30px; border-color:var(--gold);
+      border-style:solid; opacity:.85; pointer-events:none;
+    }
+    .card::before{top:-1px;left:-1px;border-width:2px 0 0 2px;border-radius:16px 0 0 0}
+    .card::after{bottom:-1px;right:-1px;border-width:0 2px 2px 0;border-radius:0 0 16px 0}
+    .status{display:flex;justify-content:center;gap:26px;flex-wrap:wrap;text-align:center}
+    .status .item .num{font-size:22px;color:var(--gold-soft);font-family:Georgia,serif}
+    .status .item .lbl{font-size:12px;color:var(--muted);letter-spacing:2px;margin-top:4px}
+    .links{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+    a.entry{
+      position:relative; display:block; text-align:center; padding:24px 18px 20px; border-radius:14px;
+      text-decoration:none; color:var(--gold-soft);
+      border:1px solid var(--line); letter-spacing:2px; font-size:14px; overflow:hidden;
+      background:linear-gradient(150deg, rgba(212,180,106,.10), rgba(255,255,255,.02) 55%);
+      transition:transform .2s, border-color .2s, box-shadow .2s;
+    }
+    a.entry::before{
+      content:""; position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .25s;
+      background:radial-gradient(240px 130px at 20% 0%, rgba(212,180,106,.20), transparent 70%);
+    }
+    a.entry::after{
+      content:""; position:absolute; top:-1px; left:-1px; width:22px; height:22px; pointer-events:none;
+      border-top:2px solid var(--gold); border-left:2px solid var(--gold);
+      border-radius:14px 0 0 0; opacity:.7;
+    }
+    a.entry:hover{border-color:var(--gold);transform:translateY(-3px);box-shadow:0 14px 34px rgba(0,0,0,.42), 0 0 24px rgba(212,180,106,.16)}
+    a.entry:hover::before{opacity:1}
+    a.entry .icon{
+      width:48px;height:48px;margin:0 auto 14px;display:flex;align-items:center;justify-content:center;
+      color:var(--gold);border:1px solid var(--line);border-radius:50%;
+      background:radial-gradient(circle at 35% 30%, rgba(255,255,255,.12), rgba(255,255,255,.02) 60%);
+      box-shadow:0 0 16px rgba(212,180,106,.14);
+      transition:transform .2s, box-shadow .2s;
+    }
+    a.entry:hover .icon{transform:scale(1.08);box-shadow:0 0 24px rgba(212,180,106,.30)}
+    a.entry b{display:block;font-size:16px;letter-spacing:4px;color:var(--gold-soft)}
+    a.entry small{display:block;color:var(--muted);font-size:12px;margin-top:8px;line-height:1.7;letter-spacing:1px}
+    a.entry .go{display:inline-block;margin-top:12px;font-size:12px;letter-spacing:2px;color:var(--teal-soft)}
+    a.entry:hover .go{color:var(--gold-soft)}
+    .foot{text-align:center;color:rgba(147,161,181,.75);font-size:12px;letter-spacing:2px;margin-top:26px}
+    @media (max-width:480px){
+      body{padding:24px 12px}
+      .brand h1{font-size:21px;letter-spacing:5px}
+    }
+  </style>
+</head>
+<body>
+  <div class="bgimg" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="brand">
+      <div class="emblem">✦</div>
+      <h1>WDGenKit</h1>
+      <div class="sub">平行世界线 · 还原神作</div>
+      <div class="brand-line"></div>
+    </div>
+    <div class="card">
+      <div class="status">
+        <div class="item"><div class="num" id="st">…</div><div class="lbl">服务器状态</div></div>
+        <div class="item"><div class="num" id="pc">–</div><div class="lbl">在线旅行者</div></div>
+        <div class="item"><div class="num" id="ver">3.2.0</div><div class="lbl">版本</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="links">
+        <a class="entry" href="/account/login">
+          <span class="icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 19.2c1.2-3.3 3.8-4.9 7-4.9s5.8 1.6 7 4.9"/></svg></span>
+          <b>账号中心</b>
+          <small>改密 · 绑邮箱 · 解绑设备</small>
+          <span class="go">进入 →</span>
+        </a>
+        <a class="entry" href="/register">
+          <span class="icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 4.5v15M4.5 12h15"/></svg></span>
+          <b>创建账号</b>
+          <small>注册新的旅行者身份</small>
+          <span class="go">进入 →</span>
+        </a>
+      </div>
+    </div>
+    <div class="foot">✦ 愿风指引你的道路 ✦</div>
+  </div>
+  <script>
+    fetch('/status/server').then(r => r.json()).then(d => {
+      const s = d && d.status || {};
+      document.getElementById('st').textContent = s.maintenance ? '维护中' : '运行中';
+      document.getElementById('st').style.color = s.maintenance ? '#ff9b9b' : '#a7e3df';
+      document.getElementById('pc').textContent = String(s.playerCount === undefined ? '–' : s.playerCount);
+      document.getElementById('ver').textContent = s.version || '3.2.0';
+    }).catch(() => {
+      document.getElementById('st').textContent = '未知';
+    });
+  </script>
+</body>
+</html>

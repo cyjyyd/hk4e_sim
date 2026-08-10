@@ -1,0 +1,13 @@
+[Unit]
+Description=Genshin SDK automatic backup (Mongo + t_player_uid)
+After=network.target mongod.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/sdkserver-prototype
+ExecStart=/usr/bin/node tools/backup.js auto 30
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

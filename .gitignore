@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+gm/node_modules/
+
+# Runtime configuration and secrets
+config.json
+config.local.json
+gm/config.json
+gm/templates.json
+gm/favorites.json
+.env
+*.local
+
+# Runtime data and backups
+data/accounts.json
+data/*.json
+backups/
+
+# Cryptographic keys (never commit)
+keys/*
+!keys/README.md
+
+# Logs and process artifacts
+logs/
+*.log
+*.pid
+
+# Python caches
+__pycache__/
+*.pyc
+
+# OS noise
+.DS_Store
+Thumbs.db

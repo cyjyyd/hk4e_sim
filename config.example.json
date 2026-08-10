@@ -1,0 +1,192 @@
+{
+  "server": {
+    "bindAddress": "::1",
+    "bindPort": 2888,
+    "accessAddress": "sdk.example.com",
+    "accessPort": 443,
+    "encryption": {
+      "useEncryption": false,
+      "useInRouting": false,
+      "keystore": "./keystore.p12",
+      "keystorePassword": ""
+    },
+    "files": {
+      "indexFile": "./index.html",
+      "errorFile": "./404.html"
+    }
+  },
+  "log": {
+    "level": "info"
+  },
+  "dispatch": {
+    "regions": [
+      {
+        "Name": "os_usa",
+        "Title": "Example Region",
+        "type": "DEV_PUBLIC",
+        "DispatchUrl": "https://dispatch.example.com/query_cur_region"
+      }
+    ]
+  },
+  "account": {
+    "autoCreate": false,
+    "defaultPermissions": [],
+    "maxPlayer": -1
+  },
+  "web": {
+    "registration": {
+      "enabled": true,
+      "path": "/register",
+      "requireToken": true,
+      "mode": "invite",
+      "requireEmail": true,
+      "requireInviteCode": true,
+      "emailCodeTtlMs": 600000,
+      "emailCodeCooldownMs": 60000,
+      "emailCodeMaxAttempts": 5,
+      "inviteCodeLength": 12,
+      "inviteCodeTtlDays": 30,
+      "usernameMinLength": 3,
+      "usernameMaxLength": 32,
+      "passwordMinLength": 8,
+      "passwordMaxLength": 64,
+      "limits": {
+        "perIp": { "count": 5, "windowSeconds": 600 },
+        "global": { "count": 100, "windowSeconds": 3600 }
+      }
+    },
+    "login": {
+      "perIp": { "count": 30, "windowSeconds": 600 },
+      "perAccount": { "count": 10, "windowSeconds": 600 }
+    },
+    "loginCode": {
+      "enabled": true,
+      "length": 10,
+      "ttlMs": 300000,
+      "perIp": { "count": 20, "windowSeconds": 3600 },
+      "perAccount": { "count": 10, "windowSeconds": 3600 }
+    }
+  },
+  "store": {
+    "type": "mongodb",
+    "path": "./data/accounts.json"
+  },
+  "mysql": {
+    "host": "127.0.0.1",
+    "port": 3306,
+    "user": "sdk",
+    "password": "",
+    "database": "db_hk4e_sdk"
+  },
+  "mongodb": {
+    "connectionUri": "mongodb://localhost:27017",
+    "database": "hk4e_sdk_gio",
+    "collection": "accounts"
+  },
+  "admin": {
+    "apiTokenEnv": "SDK_ADMIN_TOKEN",
+    "apiToken": "",
+    "sessionTtlMs": 86400000,
+    "pairTtlMs": 900000
+  },
+  "lockout": {
+    "threshold": 5,
+    "baseMs": 60000,
+    "factor": 2,
+    "maxMs": 86400000
+  },
+  "deviceBinding": {
+    "enabled": true,
+    "enforce": true,
+    "maxDevices": 5
+  },
+  "playerSession": {
+    "ttlMs": 604800000,
+    "singleSession": true
+  },
+  "webAccount": {
+    "sessionTtlMs": 86400000
+  },
+  "email": {
+    "transport": "console",
+    "consoleMode": true,
+    "from": "",
+    "smtp": {
+      "enabled": false,
+      "host": "",
+      "port": 465,
+      "secure": true,
+      "user": "",
+      "password": "",
+      "from": ""
+    },
+    "resend": {
+      "apiKey": "",
+      "from": ""
+    },
+    "sendmailPath": "/usr/sbin/sendmail"
+  },
+  "maintenance": {
+    "enabled": false,
+    "message": "服务器维护中，请稍后再试",
+    "blockGameLogin": true,
+    "blockRegister": true,
+    "blockAccountCenter": false
+  },
+  "cloudflareAccess": {
+    "enabled": false,
+    "teamDomain": "",
+    "aud": "",
+    "serviceTokenClientId": "",
+    "serviceTokenClientSecret": "",
+    "certs": [],
+    "allowInternal": true,
+    "internalCidrs": ["::1", "127.0.0.1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+  },
+  "antiCheatWatcher": {
+    "enabled": true,
+    "gameserverLog": "../gameserver/log/gameserver.log",
+    "antiLog": "../gameserver/log/gameserver.anti.log",
+    "pollIntervalMs": 30000,
+    "maxDamage": 9999999,
+    "maxSpeedRatio": 1.5,
+    "shortBanMs": 3600000,
+    "longBanMs": 2592000000,
+    "longBanThreshold": 3,
+    "keywords": ["kick", "ban", "forbid", "封禁", "踢出", "外挂", "cheat"]
+  },
+  "gameDatabase": {
+    "confPath": "../dispatch/conf/dispatch.xml",
+    "database": "db_hk4e_user_gio"
+  },
+  "muip": {
+    "host": "127.0.0.1",
+    "port": 20011,
+    "region": "dev",
+    "signSecret": "",
+    "pollIntervalMs": 10000
+  },
+  "redis": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 6379,
+    "password": "",
+    "db": 15,
+    "keyPrefix": "sdk"
+  },
+  "turnstile": {
+    "enabled": false,
+    "siteKey": "",
+    "secretKey": "",
+    "hostname": "sdk.example.com"
+  },
+  "http": {
+    "maxBodyBytes": 65536,
+    "requestTimeoutMs": 15000,
+    "headersTimeoutMs": 8000,
+    "keepAliveTimeoutMs": 5000,
+    "maxConnections": 200
+  },
+  "keysPath": "./keys",
+  "gameVersion": "3.2.0"
+}

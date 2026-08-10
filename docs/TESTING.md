@@ -1,0 +1,38 @@
+# 测试指南
+
+## 运行
+
+```bash
+npm test
+```
+
+当前包含 11 组测试文件，覆盖：
+
+- 登录/错误密码/RSA `is_crypto`/verify/combo；
+- 注册 UID 分配与 `t_player_uid` 预绑定；
+- `query_region_list` 与抓包 golden fixture 字节级对比；
+- 邀请码、维护模式、CF Access、Turnstile、邮件、反作弊、MUIP；
+- 管理/账号中心页面脚本语法与品牌一致性。
+
+## 密钥依赖
+
+`keys/` 不提交 git。缺少密钥时，依赖密钥的测试文件会自动整体 skip：
+
+- `test/golden.test.js`
+- `test/login.test.js`
+- `test/maintenance.test.js`
+- `test/invite.test.js`
+- `test/cf-access.test.js`
+
+其余测试（proto、pages、config、email、muip、anticheat）不依赖密钥。
+
+## 配置依赖
+
+没有 `config.json` 时，`src/config.js` 自动回退 `config.example.json`，
+因此干净克隆也可以跑不依赖密钥的测试。
+
+## 新增测试
+
+- 游戏协议响应变更必须同步更新 `test/fixtures/query_region_list_golden.b64`；
+- 涉及敏感字段（密码/token/密钥）的测试使用 `example.*` 或临时目录，不写入仓库；
+- 新测试应能脱离真实 MongoDB/Redis/游戏服务运行（用 FileStore 与 FakeGameDb）。

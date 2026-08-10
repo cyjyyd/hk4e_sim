@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WDGenKit GM 工具</title>
+  <style>
+    :root{--bg:#0b1220;--card:#141d31;--line:#2a3a5c;--gold:#d4b46a;--teal:#5bc0be;--ink:#e9e2d0;--muted:#93a1b5;--danger:#e06060}
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(160deg,#070e1d,#0b1220 60%,#102442);color:var(--ink);font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh}
+    .wrap{max-width:1080px;margin:0 auto;padding:24px 16px}
+    h1{text-align:center;letter-spacing:6px;color:var(--gold);font-size:22px;margin:0 0 18px}
+    nav{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:20px}
+    nav button{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--ink);padding:8px 14px;border-radius:8px;cursor:pointer;letter-spacing:1px}
+    nav button.active{background:linear-gradient(135deg,#f3dfae,var(--gold));color:#101b2d;border-color:var(--gold);font-weight:600}
+    .page{display:none}
+    .page.active{display:block}
+    .card{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+    h3{margin:0 0 12px;color:var(--gold);letter-spacing:2px;font-size:15px;border-left:3px solid var(--gold);padding-left:8px}
+    label{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
+    input,select,textarea{width:100%;background:rgba(7,14,29,.7);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px 10px;font-size:14px}
+    input:focus,select:focus,textarea:focus{outline:none;border-color:var(--gold)}
+    button{background:linear-gradient(135deg,#f3dfae,var(--gold));border:0;color:#101b2d;padding:9px 16px;border-radius:8px;cursor:pointer;font-weight:600;letter-spacing:1px}
+    button.ghost{background:rgba(255,255,255,.08);color:var(--ink);border:1px solid var(--line)}
+    button.danger{background:linear-gradient(135deg,#f09090,var(--danger));color:#fff}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+    .row > div{flex:1;min-width:130px}
+    .row button{white-space:nowrap}
+    .hint{font-size:12px;color:var(--muted);margin-top:6px}
+    #log{max-height:300px;overflow:auto;font-family:Consolas,monospace;font-size:12px;line-height:1.7;background:rgba(7,14,29,.7);border:1px solid var(--line);border-radius:8px;padding:10px}
+    #log div{border-bottom:1px dashed rgba(255,255,255,.05);padding:2px 0}
+    .ok{color:var(--teal)}.err{color:#ff9b9b}.muted{color:var(--muted)}
+    .code{font-family:Consolas,monospace;background:rgba(212,180,106,.12);padding:2px 6px;border-radius:4px}
+    @media(max-width:640px){.row > div{min-width:100%}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>✦ WDGenKit GM 工具</h1>
+  <nav id="nav"></nav>
+
+  <section class="page" id="page-settings">
+    <div class="card">
+      <h3>MUIP 连接</h3>
+      <div class="row">
+        <div><label>地址（IP 或域名）</label><input id="muipHost" placeholder="127.0.0.1 或 gm.example.com"></div>
+        <div><label>端口</label><input id="muipPort" type="number" value="20011"></div>
+        <div><label>区服</label><input id="muipRegion" value="dev_gio"></div>
+        <div><label>默认 UID</label><input id="muipUid" type="number" value="1"></div>
+        <div><label>签名密钥</label><input id="muipSecret" placeholder="可选"></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button onclick="saveSettings()">保存配置</button>
+        <button class="ghost" onclick="testMuip()">测试连接</button>
+        <span id="testResult" class="muted"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>本地服务</h3>
+      <div class="row">
+        <div><label>监听地址</label><input id="bindHost" value="127.0.0.1"></div>
+        <div><label>端口</label><input id="bindPort" type="number" value="8765"></div>
+      </div>
+      <p class="hint">修改监听端口后需重启本工具生效。</p>
+    </div>
+  </section>
+
+  <section class="page" id="page-cmd">
+    <div class="card">
+      <h3>快捷指令</h3>
+      <div class="row">
+        <div><label>目标 UID</label><input id="cmdUid" placeholder="留空使用默认 UID"></div>
+        <div style="flex:3"><label>指令文本</label><input id="cmdText" placeholder="例如：item add 2024 100"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="runCmd()">执行</button>
+        <button class="ghost" onclick="quickCmd('openstate all 1')">解锁全部开放状态</button>
+        <button class="ghost" onclick="quickCmd('revive')">复活</button>
+        <button class="ghost" onclick="quickCmd('item add 2024 100')">体力药×100</button>
+        <button class="ghost" onclick="quickCmd('stamina infinite on')">无限体力开</button>
+        <button class="ghost" onclick="quickCmd('stamina infinite off')">无限体力关</button>
+        <button class="ghost" onclick="quickCmd('energy infinite on')">无限能量开</button>
+        <button class="ghost" onclick="quickCmd('energy infinite off')">无限能量关</button>
+        <button class="ghost" onclick="quickCmd('wudi global avatar on')">无敌开</button>
+        <button class="ghost" onclick="quickCmd('wudi global avatar off')">无敌关</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>坐标/天气/秘境</h3>
+      <div class="row">
+        <div><label>X</label><input id="pointX"></div>
+        <div><label>Y</label><input id="pointY"></div>
+        <div><label>Z</label><input id="pointZ"></div>
+        <div><label>天气</label><select id="weather"></select></div>
+        <div><label>秘境 ID（可逗号分隔随机）</label><input id="dungeonId" list="dlDungeon"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="quickGoto()">传送</button>
+        <button class="ghost" onclick="quickWeather()">设置天气</button>
+        <button class="ghost" onclick="quickDungeon()">进入秘境</button>
+        <button class="ghost" onclick="quickCmd('anchor clear')">清空口袋锚点</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="page-avatar">
+    <div class="card">
+      <h3>角色</h3>
+      <div class="row">
+        <div><label>角色 ID</label><input id="avatarId" list="dlAvatar"></div>
+        <div><label>等级</label><input id="avatarLevel" type="number" value="90"></div>
+        <div><label>突破</label><input id="avatarPromote" type="number" value="6"></div>
+        <div><label>技能等级</label><input id="skillLevel" type="number" value="10"></div>
+        <div><label>技能类型</label><select id="skillType"><option value="1">普攻</option><option value="2">战技</option><option value="3">爆发</option><option value="all">全部</option></select></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="avatarCmd('avatar add ' + id('avatarId').value)">添加角色</button>
+        <button class="danger" onclick="avatarCmd('avatar del ' + id('avatarId').value)">删除角色</button>
+        <button class="ghost" onclick="avatarCmd('level ' + id('avatarLevel').value)">设等级</button>
+        <button class="ghost" onclick="avatarCmd('break ' + id('avatarPromote').value)">设突破</button>
+        <button class="ghost" onclick="avatarCmd('skill ' + id('skillType').value + ' ' + id('skillLevel').value)">设技能</button>
+        <button class="ghost" onclick="avatarCmd('talent unlock all')">解锁命座</button>
+        <button class="ghost" onclick="avatarCmd('talent lock all')">锁定命座</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="page-weapon">
+    <div class="card">
+      <h3>武器</h3>
+      <div class="row">
+        <div><label>武器 ID</label><input id="weaponId" list="dlWeapon"></div>
+        <div><label>等级</label><input id="weaponLevel" type="number" value="90"></div>
+        <div><label>突破</label><input id="weaponPromote" type="number" value="6"></div>
+        <div><label>精炼</label><input id="weaponRefine" type="number" value="5"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="weaponCmd('equip add ' + id('weaponId').value + ' ' + id('weaponLevel').value + ' ' + id('weaponPromote').value + ' ' + (Number(id('weaponRefine').value)-1))">添加武器</button>
+        <button class="ghost" onclick="weaponCmd('trifle ' + id('weaponId').value + ' 1')">三精</button>
+        <button class="danger" onclick="weaponCmd('item clear ' + id('weaponId').value)">清除武器</button>
+        <button class="ghost" onclick="weaponCmd('weapon level ' + id('weaponLevel').value)">设武器等级</button>
+        <button class="ghost" onclick="weaponCmd('weapon break ' + id('weaponPromote').value)">设武器突破</button>
+        <button class="ghost" onclick="weaponCmd('item add weapon')">添加全部武器</button>
+        <button class="danger" onclick="weaponCmd('item clear weapon')">清空全部武器</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="page-item">
+    <div class="card">
+      <h3>物品 / 货币</h3>
+      <div class="row">
+        <div><label>物品 ID</label><input id="itemId" list="dlItem"></div>
+        <div><label>数量</label><input id="itemNum" type="number" value="1"></div>
+        <div><label>货币类型</label><select id="coinType"><option value="scoin">摩拉</option><option value="hcoin">原石</option><option value="mcoin">创世结晶</option><option value="home_coin">洞天宝钱</option></select></div>
+        <div><label>货币数量</label><input id="coinNum" type="number" value="100000"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="itemCmd('item add ' + id('itemId').value + ' ' + id('itemNum').value)">添加</button>
+        <button class="ghost" onclick="itemCmd('item sub ' + id('itemId').value + ' ' + id('itemNum').value)">扣除</button>
+        <button class="ghost" onclick="itemCmd('trifle ' + id('itemId').value + ' ' + id('itemNum').value)">三精</button>
+        <button class="danger" onclick="itemCmd('item clear ' + id('itemId').value)">清除</button>
+        <button class="ghost" onclick="itemCmd(id('coinType').value + ' ' + id('coinNum').value)">增加货币</button>
+        <button class="ghost" onclick="itemCmd('sub' + id('coinType').value + ' ' + id('coinNum').value)">扣除货币</button>
+        <button class="danger" onclick="itemCmd('item clear relic')">清空圣遗物</button>
+        <button class="danger" onclick="itemCmd('item clear')">清空背包</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="page-generate">
+    <div class="card">
+      <h3>怪物 / 实体生成</h3>
+      <div class="row">
+        <div><label>怪物 ID</label><input id="monsterId" list="dlMonster"></div>
+        <div><label>数量</label><input id="monsterNum" type="number" value="1"></div>
+        <div><label>等级</label><input id="monsterLevel" type="number" value="90"></div>
+        <div><label><input id="monsterKillAll" type="checkbox"> 清场全部怪物</label></div>
+        <div><label>实体 ID</label><input id="gadgetId" list="dlGadget"></div>
+        <div><label>实体数量</label><input id="gadgetNum" type="number" value="1"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="generateMonster()">生成怪物</button>
+        <button class="ghost" onclick="killMonster()">击杀怪物</button>
+        <button class="ghost" onclick="generateGadget()">生成实体</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="page-artifact">
+    <div class="card">
+      <h3>圣遗物</h3>
+      <div class="row">
+        <div><label>圣遗物 ID</label><input id="artifactItemId" list="dlArtifact"></div>
+        <div><label>等级（1-20）</label><input id="artifactLevel" type="number" value="20"></div>
+        <div><label>主词条 ID</label><input id="artifactMainProp" type="number" value="0" list="dlMainAttr"></div>
+        <div style="flex:2"><label>副词条 ID 列表（逗号分隔）</label><input id="artifactSubProps" placeholder="1,2,3,4"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="addArtifact()">添加圣遗物</button>
+      </div>
+      <p class="hint">主/副词条 ID 请参考 ArtifactMainAttribution.txt / ArtifactSubAttribution.txt。</p>
+    </div>
+  </section>
+
+  <section class="page" id="page-quest">
+    <div class="card">
+      <h3>任务</h3>
+      <div class="row">
+        <div><label>任务 ID</label><input id="questId" list="dlQuest"></div>
+        <div><label>操作</label><select id="questAction">
+          <option value="accept father">接取父任务</option>
+          <option value="finish father">完成父任务</option>
+          <option value="accept">接取</option>
+          <option value="finish">完成</option>
+        </select></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="runQuest()">执行任务指令</button>
+        <button class="danger" onclick="runCmd('quest clear all')">清空全部任务</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="page-mail">
+    <div class="card">
+      <h3>邮件</h3>
+      <div class="row">
+        <div><label>收件 UID（逗号分隔）</label><input id="mailUids"></div>
+        <div><label>发件人</label><input id="mailSender" value="WDGenKit"></div>
+        <div><label>过期天数</label><input id="mailExpire" type="number" value="30"></div>
+      </div>
+      <div class="row">
+        <div style="flex:2"><label>标题</label><input id="mailTitle"></div>
+        <div><label>附件（id:数量[:等级:突破] 逗号分隔）</label><input id="mailItems"></div>
+        <div><label><input id="mailCollect" type="checkbox"> 加入收藏盒</label></div>
+      </div>
+      <label>内容</label><textarea id="mailContent" rows="4"></textarea>
+      <div style="margin-top:12px"><button onclick="sendMail()">发送邮件</button></div>
+    </div>
+  </section>
+
+  <section class="page" id="page-template">
+    <div class="card">
+      <h3>指令模板</h3>
+      <div class="row">
+        <div style="flex:2"><label>模板名称</label><input id="templateName"></div>
+        <div style="flex:4"><label>指令（每行一条）</label><textarea id="templateCmds" rows="5" placeholder="item add 2024 100&#10;openstate all 1"></textarea></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="saveTemplate()">保存模板</button>
+        <button class="danger" onclick="deleteTemplate()">删除选中模板</button>
+      </div>
+      <label>已保存模板</label><select id="templateList"></select>
+      <div style="margin-top:12px"><button onclick="runTemplate()">执行模板</button></div>
+    </div>
+  </section>
+
+  <section class="page" id="page-online">
+    <div class="card">
+      <h3>在线人数</h3>
+      <button onclick="queryOnline()">查询在线人数</button>
+      <p id="onlineResult" class="hint"></p>
+    </div>
+  </section>
+
+  <section class="page" id="page-mysql">
+    <div class="card">
+      <h3>MySQL 查询</h3>
+      <div class="row">
+        <div><label>地址</label><input id="mysqlHost"></div>
+        <div><label>端口</label><input id="mysqlPort" type="number" value="3306"></div>
+        <div><label>用户名</label><input id="mysqlUser"></div>
+        <div><label>密码</label><input id="mysqlPassword" type="password"></div>
+        <div><label>User 数据库</label><input id="mysqlUserDB"></div>
+        <div><label>Config 数据库</label><input id="mysqlConfigDB"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="testMysql()">测试连接</button>
+        <button class="ghost" onclick="quickMysql('SELECT uid FROM t_player_uid LIMIT 100', 'user')">获取 UID 列表</button>
+        <span id="mysqlTest" class="muted"></span>
+      </div>
+      <label style="margin-top:14px">SQL（仅允许 SELECT / SHOW / DESCRIBE）</label>
+      <textarea id="mysqlSql" rows="4" placeholder="SELECT uid, account_uid FROM t_player_uid LIMIT 20"></textarea>
+      <div class="row" style="margin-top:12px">
+        <div><label>目标库</label><select id="mysqlDb"><option value="user">User 库</option><option value="config">Config 库</option></select></div>
+        <div><button onclick="runMysql()">执行查询</button></div>
+      </div>
+      <div id="mysqlResult" class="hint" style="overflow:auto;max-height:320px"></div>
+    </div>
+  </section>
+
+  <section class="page" id="page-ssh">
+    <div class="card">
+      <h3>SSH 远程执行</h3>
+      <div class="row">
+        <div><label>地址</label><input id="sshHost"></div>
+        <div><label>端口</label><input id="sshPort" type="number" value="22"></div>
+        <div><label>用户名</label><input id="sshUser"></div>
+        <div><label>密码</label><input id="sshPassword" type="password"></div>
+        <div><label>服务目录</label><input id="sshServerPath"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="testSsh()">测试连接</button>
+        <button class="ghost" onclick="quickSshStatus()">查看服务状态</button>
+        <button class="ghost" onclick="quickSsh('cli start')">启动全部服务</button>
+        <button class="ghost" onclick="quickSsh('cli restart')">重启全部服务</button>
+        <button class="danger" onclick="quickSsh('cli stop')">停止全部服务</button>
+        <span id="sshTest" class="muted"></span>
+      </div>
+      <label style="margin-top:14px">命令</label>
+      <textarea id="sshCommand" rows="4" placeholder="cd /srv/hk4e && ./cli status"></textarea>
+      <div style="margin-top:12px"><button onclick="runSshCmd(id('sshCommand').value)">执行</button></div>
+      <pre id="sshOutput" style="background:rgba(7,14,29,.7);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;max-height:320px;font-size:12px;white-space:pre-wrap"></pre>
+    </div>
+  </section>
+
+  <section class="page" id="page-favorites">
+    <div class="card">
+      <h3>收藏</h3>
+      <div class="row">
+        <div><label>分类</label><select id="favCategory">
+          <option>Avatar</option><option>Weapon</option><option>Item</option>
+          <option>Monster</option><option>Gadget</option><option>Quest</option>
+          <option>Dungeon</option><option>Artifact</option>
+        </select></div>
+        <div><label>ID</label><input id="favId" list="dlItem"></div>
+        <div><label>名称（可选）</label><input id="favName"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button onclick="saveFavorite()">添加/取消收藏</button>
+        <span id="favMsg" class="muted"></span>
+      </div>
+      <label style="margin-top:14px">已收藏</label>
+      <table id="favTable"><thead><tr><th>分类</th><th>ID</th><th>名称</th><th>操作</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section class="page" id="page-log">
+    <div class="card">
+      <h3>执行日志</h3>
+      <div id="log"></div>
+    </div>
+  </section>
+
+  <section class="page" id="page-about">
+    <div class="card">
+      <h3>关于</h3>
+      <p>WDGenKit GM 工具 v0.1.0</p>
+      <p class="hint">基于 hk4e-GM（juliy819/hk4e-GM）编译产物反编译复刻，Node.js 实现，支持 Linux / macOS / Windows。</p>
+      <p class="hint">MUIP 地址支持 IP 或域名；所有指令均通过本工具本地代理发送到 MUIP。</p>
+      <p class="hint">源码与使用说明：<a href="https://github.com/juliy819/hk4e-GM" target="_blank" rel="noopener">原版项目</a></p>
+    </div>
+  </section>
+</div>
+
+<datalist id="dlAvatar"></datalist>
+<datalist id="dlWeapon"></datalist>
+<datalist id="dlItem"></datalist>
+<datalist id="dlMonster"></datalist>
+<datalist id="dlGadget"></datalist>
+<datalist id="dlQuest"></datalist>
+<datalist id="dlDungeon"></datalist>
+<datalist id="dlArtifact"></datalist>
+<datalist id="dlMainAttr"></datalist>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const id = (s) => document.getElementById(s);
+let GM_ADMIN = false;
+let API_BASE = '';
+let AUTH = {};
+async function resolveApiBase() {
+  if (!location.pathname.startsWith('/admins/gm')) return;
+  const token = localStorage.getItem('sdk_admin_token') || '';
+  const auth = {'Authorization':'Bearer ' + token};
+  try {
+    const r = await fetch('/admins/gm/api/config', {
+      headers: Object.assign({}, auth, {'Content-Type':'application/json'})
+    });
+    if (r.status === 200) { GM_ADMIN = true; API_BASE = '/admins/gm'; AUTH = auth; return; }
+    if (r.status === 401) {
+      GM_ADMIN = true; API_BASE = '/admins/gm'; AUTH = auth;
+      location.href = '/admins/login';
+      return;
+    }
+  } catch (e) { /* fall through to standalone */ }
+  GM_ADMIN = false; API_BASE = ''; AUTH = {};
+}
+const TABS = [['cmd','快捷指令'],['avatar','角色'],['weapon','武器'],['item','物品'],['generate','生成'],['artifact','圣遗物'],['quest','任务'],['mail','邮件'],['template','模板'],['online','在线人数'],['favorites','收藏'],['mysql','MySQL'],['ssh','SSH'],['settings','设置'],['log','日志'],['about','关于']];
+let cfg = null;
+
+function log(msg, cls) {
+  const box = id('log');
+  const div = document.createElement('div');
+  div.className = cls || '';
+  div.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+  box.prepend(div);
+  while (box.children.length > 200) box.lastChild.remove();
+}
+
+async function api(path, opts) {
+  const res = await fetch(API_BASE + path, Object.assign({}, opts, {
+    headers: Object.assign({}, AUTH, {'Content-Type':'application/json'}, (opts && opts.headers) || {})
+  }));
+  const data = await res.json();
+  if (GM_ADMIN && (res.status === 401 || (data && data.retcode === 1 && data.message === 'unauthorized'))) {
+    location.href = '/admins/login';
+  }
+  return data;
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('#nav button').forEach(b => b.classList.remove('active'));
+  id('page-' + name).classList.add('active');
+  document.querySelector('#nav button[data-tab="' + name + '"]').classList.add('active');
+}
+
+async function loadConfig() {
+  const d = await api('/api/config');
+  if (!d || !d.data) {
+    log('配置加载失败: ' + ((d && d.message) || 'unknown'), 'err');
+    return;
+  }
+  cfg = d.data;
+  id('muipHost').value = cfg.muip.host;
+  id('muipPort').value = cfg.muip.port;
+  id('muipRegion').value = cfg.muip.region;
+  id('muipUid').value = cfg.muip.uid;
+  id('muipSecret').value = cfg.muip.signSecret || '';
+  id('bindHost').value = cfg.bind.host;
+  id('bindPort').value = cfg.bind.port;
+  id('cmdUid').value = cfg.muip.uid;
+  id('mysqlHost').value = cfg.mysql.host;
+  id('mysqlPort').value = cfg.mysql.port;
+  id('mysqlUser').value = cfg.mysql.user;
+  id('mysqlPassword').value = cfg.mysql.password || '';
+  id('mysqlUserDB').value = cfg.mysql.userDB;
+  id('mysqlConfigDB').value = cfg.mysql.configDB;
+  id('sshHost').value = cfg.ssh.host;
+  id('sshPort').value = cfg.ssh.port;
+  id('sshUser').value = cfg.ssh.user;
+  id('sshPassword').value = cfg.ssh.password || '';
+  id('sshServerPath').value = cfg.ssh.serverPath || '';
+  await loadTemplates();
+}
+
+async function loadData(file, datalistId) {
+  try {
+    const d = await api('/api/data/' + encodeURIComponent(file));
+    if (d.retcode === 0) {
+      id(datalistId).innerHTML = (d.data.items || [])
+        .map(x => `<option value="${x.id}">${x.name}</option>`)
+        .join('');
+    }
+  } catch (e) { /* datalist optional */ }
+}
+
+function loadAllData() {
+  loadData('Avatar.txt', 'dlAvatar');
+  loadData('Weapon.txt', 'dlWeapon');
+  loadData('Item.txt', 'dlItem');
+  loadData('Monster.txt', 'dlMonster');
+  loadData('Gadget.txt', 'dlGadget');
+  loadData('Quest.txt', 'dlQuest');
+  loadData('Dungeon.txt', 'dlDungeon');
+  loadData('Artifact.txt', 'dlArtifact');
+  loadData('ArtifactMainAttribution.txt', 'dlMainAttr');
+}
+
+async function saveSettings() {
+  const d = await api('/api/config', {method:'POST', body: JSON.stringify({
+    muip: {
+      host: id('muipHost').value.trim(),
+      port: Number(id('muipPort').value),
+      region: id('muipRegion').value.trim(),
+      uid: Number(id('muipUid').value) || 1,
+      signSecret: id('muipSecret').value.trim()
+    },
+    bind: { host: id('bindHost').value.trim(), port: Number(id('bindPort').value) }
+    ,mysql: {
+      host: id('mysqlHost').value.trim(),
+      port: Number(id('mysqlPort').value) || 3306,
+      user: id('mysqlUser').value.trim(),
+      password: id('mysqlPassword').value,
+      userDB: id('mysqlUserDB').value.trim(),
+      configDB: id('mysqlConfigDB').value.trim()
+    },
+    ssh: {
+      host: id('sshHost').value.trim(),
+      port: Number(id('sshPort').value) || 22,
+      user: id('sshUser').value.trim(),
+      password: id('sshPassword').value,
+      serverPath: id('sshServerPath').value.trim()
+    }
+  })});
+  if (d.retcode === 0) { cfg = d.data; log('配置已保存', 'ok'); } else log('保存失败: ' + (d.message||''), 'err');
+}
+
+function currentMuip() {
+  return {
+    host: id('muipHost').value.trim(),
+    port: Number(id('muipPort').value),
+    region: id('muipRegion').value.trim(),
+    uid: Number(id('muipUid').value) || 1,
+    signSecret: id('muipSecret').value.trim()
+  };
+}
+
+async function testMuip() {
+  const d = await api('/api/test', {method:'POST', body: JSON.stringify({muip: currentMuip()})});
+  id('testResult').textContent = d.ok ? '连接成功，retcode=0' : '连接失败: ' + (d.message || JSON.stringify(d));
+  id('testResult').className = d.ok ? 'ok' : 'err';
+}
+
+function targetUid() {
+  return id('cmdUid').value.trim() || (cfg && cfg.muip.uid) || '';
+}
+
+async function runCmd(msg, uid) {
+  if (!msg) { log('指令为空', 'err'); return; }
+  const d = await api('/api/cmd', {method:'POST', body: JSON.stringify({uid: uid || targetUid(), msg})});
+  if (d.retcode === 0 && d.data && d.data.retcode === 0) {
+    log('✓ ' + msg, 'ok');
+  } else {
+    log('✗ ' + msg + ' → ' + ((d.data && (d.data.msg || JSON.stringify(d.data))) || d.message || '未知错误'), 'err');
+  }
+}
+
+function quickCmd(msg) { runCmd(msg); }
+function avatarCmd(msg) { runCmd(msg); }
+function weaponCmd(msg) { runCmd(msg); }
+function itemCmd(msg) { runCmd(msg); }
+function quickGoto() { runCmd('goto ' + id('pointX').value + ' ' + id('pointY').value + ' ' + id('pointZ').value); }
+function quickWeather() { runCmd('weather ' + id('weather').value); }
+function quickDungeon() { runCmd('dungeon ' + id('dungeonId').value); }
+
+function generateMonster() {
+  runCmd('monster ' + id('monsterId').value + ' ' + id('monsterNum').value + ' ' + id('monsterLevel').value);
+}
+function killMonster() {
+  runCmd(id('monsterKillAll').checked ? 'kill monster all' : 'kill monster ' + id('monsterId').value);
+}
+function generateGadget() {
+  runCmd('gadget ' + id('gadgetId').value + ' ' + id('gadgetNum').value);
+}
+
+function runQuest() {
+  runCmd('quest ' + id('questAction').value + ' ' + id('questId').value);
+}
+
+async function addArtifact() {
+  const d = await api('/api/artifact', {method:'POST', body: JSON.stringify({
+    uid: targetUid(),
+    item_id: id('artifactItemId').value.trim(),
+    item_count: 1,
+    level: Number(id('artifactLevel').value) || 1,
+    mainPropId: Number(id('artifactMainProp').value) || 0,
+    appendPropIdList: id('artifactSubProps').value.split(/[,，\s]+/).filter(Boolean)
+  })});
+  if (d.retcode === 0 && d.data && d.data.retcode === 0) {
+    log('✓ 圣遗物已添加', 'ok');
+  } else {
+    log('✗ 圣遗物添加失败 → ' + ((d.data && (d.data.msg || JSON.stringify(d.data))) || d.message || '未知错误'), 'err');
+  }
+}
+
+async function sendMail() {
+  const uids = id('mailUids').value.split(/[,，\s]+/).filter(Boolean);
+  const expire = Number(id('mailExpire').value) || 30;
+  const expireTime = Math.floor(Date.now()/1000) + expire * 86400;
+  const d = await api('/api/mail', {method:'POST', body: JSON.stringify({
+    uids,
+    sender: id('mailSender').value.trim() || 'WDGenKit',
+    title: id('mailTitle').value.trim(),
+    content: id('mailContent').value,
+    item_list: id('mailItems').value.trim(),
+    expire_time: expireTime,
+    is_collectible: id('mailCollect').checked
+  })});
+  if (d.retcode === 0 && d.data && d.data.results) {
+    d.data.results.forEach(r => log((r.ok ? '✓ 邮件已发 ' : '✗ 邮件失败 ') + r.uid + ' ' + (r.data && r.data.msg ? r.data.msg : ''), r.ok ? 'ok' : 'err'));
+  } else {
+    log('邮件发送失败: ' + (d.message || JSON.stringify(d)), 'err');
+  }
+}
+
+async function queryOnline() {
+  const d = await api('/api/online', {method:'POST', body: JSON.stringify({muip: currentMuip()})});
+  if (d.retcode === 0) {
+    id('onlineResult').textContent = '当前在线人数：' + d.data.count;
+    log('在线人数 = ' + d.data.count, 'ok');
+  } else {
+    id('onlineResult').textContent = '查询失败: ' + d.message;
+    log('在线人数查询失败: ' + d.message, 'err');
+  }
+}
+
+async function testMysql() {
+  const d = await api('/api/mysql/test', {method:'POST', body: JSON.stringify({mysql: currentMysql()})});
+  id('mysqlTest').textContent = d.ok ? '连接成功' : '连接失败: ' + (d.message || '');
+  id('mysqlTest').className = d.ok ? 'ok' : 'err';
+}
+
+function currentMysql() {
+  return {
+    host: id('mysqlHost').value.trim(),
+    port: Number(id('mysqlPort').value) || 3306,
+    user: id('mysqlUser').value.trim(),
+    password: id('mysqlPassword').value,
+    userDB: id('mysqlUserDB').value.trim(),
+    configDB: id('mysqlConfigDB').value.trim()
+  };
+}
+
+async function quickMysql(sql, db) {
+  id('mysqlSql').value = sql;
+  id('mysqlDb').value = db;
+  await runMysql();
+}
+
+async function runMysql() {
+  const mysql = currentMysql();
+  const database = id('mysqlDb').value === 'config' ? mysql.configDB : mysql.userDB;
+  const d = await api('/api/mysql/query', {method:'POST', body: JSON.stringify({mysql, database, sql: id('mysqlSql').value})});
+  if (d.retcode !== 0) {
+    id('mysqlResult').innerHTML = '<span class="err">' + (d.message || '查询失败') + '</span>';
+    return;
+  }
+  const rows = d.data.rows || [];
+  const fields = d.data.fields || [];
+  const head = fields.map(f => `<th>${f}</th>`).join('');
+  const body = rows.slice(0, 200).map(r => '<tr>' + fields.map(f => `<td>${r[f] === null ? '' : String(r[f]).replace(/</g,'&lt;')}</td>`).join('') + '</tr>').join('');
+  id('mysqlResult').innerHTML = `<p class="muted">共 ${rows.length} 行</p><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function currentSsh() {
+  return {
+    host: id('sshHost').value.trim(),
+    port: Number(id('sshPort').value) || 22,
+    user: id('sshUser').value.trim(),
+    password: id('sshPassword').value,
+    serverPath: id('sshServerPath').value.trim()
+  };
+}
+
+async function testSsh() {
+  const d = await api('/api/ssh/test', {method:'POST', body: JSON.stringify({ssh: currentSsh()})});
+  id('sshTest').textContent = d.ok ? '连接成功' : '连接失败: ' + (d.message || '');
+  id('sshTest').className = d.ok ? 'ok' : 'err';
+}
+
+async function runSshCmd(command) {
+  if (!command || !command.trim()) { log('SSH 命令为空', 'err'); return; }
+  const d = await api('/api/ssh/exec', {method:'POST', body: JSON.stringify({ssh: currentSsh(), command})});
+  if (d.retcode === 0) {
+    const out = (d.data.stdout || '') + (d.data.stderr ? '\n[stderr]\n' + d.data.stderr : '');
+    id('sshOutput').textContent = out || '(无输出)';
+    log('SSH: ' + command, 'ok');
+  } else {
+    id('sshOutput').textContent = '执行失败: ' + (d.message || '');
+    log('SSH 失败: ' + command + ' → ' + (d.message || ''), 'err');
+  }
+}
+
+function quickSshStatus() {
+  const dir = id('sshServerPath').value.trim();
+  runSshCmd(dir ? `cd ${dir} && ./cli status` : './cli status');
+}
+
+function quickSsh(sub) {
+  const dir = id('sshServerPath').value.trim();
+  runSshCmd(dir ? `cd ${dir} && ./${sub}` : `./${sub}`);
+}
+
+let favorites = {};
+
+async function loadFavorites() {
+  const d = await api('/api/favorites');
+  favorites = (d.data && d.data.favorites) || {};
+  renderFavorites();
+}
+
+function renderFavorites() {
+  const tbody = id('favTable').querySelector('tbody');
+  const rows = [];
+  for (const [category, list] of Object.entries(favorites)) {
+    for (const item of list) {
+      const safeCat = String(category).replace(/[<>&"']/g, '');
+      const safeId = String(item.id).replace(/[<>&"']/g, '');
+      const safeName = String(item.name || '').replace(/[<>&"']/g, '');
+      rows.push(`<tr><td>${safeCat}</td><td>${safeId}</td><td>${safeName}</td><td><button class="danger" onclick="removeFavorite('${safeCat}','${safeId}')">删除</button></td></tr>`);
+    }
+  }
+  tbody.innerHTML = rows.join('') || '<tr><td colspan="4" class="muted">暂无收藏</td></tr>';
+}
+
+async function saveFavorite() {
+  const category = id('favCategory').value;
+  const idv = id('favId').value.trim();
+  if (!idv) { id('favMsg').textContent = 'ID 不能为空'; return; }
+  const d = await api('/api/favorites', {method:'POST', body: JSON.stringify({category, id: idv, name: id('favName').value.trim()})});
+  if (d.retcode === 0) {
+    favorites = d.data.favorites;
+    renderFavorites();
+    id('favMsg').textContent = '已更新';
+  } else {
+    id('favMsg').textContent = d.message || '失败';
+  }
+}
+
+async function removeFavorite(category, itemId) {
+  const d = await api('/api/favorites', {method:'POST', body: JSON.stringify({category, id: itemId, remove: true})});
+  if (d.retcode === 0) {
+    favorites = d.data.favorites;
+    renderFavorites();
+  }
+}
+
+async function loadTemplates() {
+  const d = await api('/api/templates');
+  cfg.templates = d.data.templates || [];
+  const sel = id('templateList');
+  sel.innerHTML = cfg.templates.map((t,i) => `<option value="${i}">${t.name || ('模板'+(i+1))}</option>`).join('');
+}
+
+async function saveTemplate() {
+  const name = id('templateName').value.trim() || ('模板' + (cfg.templates.length+1));
+  const cmds = id('templateCmds').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  cfg.templates.push({name, cmds});
+  await api('/api/templates', {method:'POST', body: JSON.stringify({templates: cfg.templates})});
+  await loadTemplates();
+  log('模板已保存: ' + name, 'ok');
+}
+
+async function deleteTemplate() {
+  const i = Number(id('templateList').value);
+  if (!Number.isInteger(i) || i < 0 || i >= cfg.templates.length) return;
+  cfg.templates.splice(i, 1);
+  await api('/api/templates', {method:'POST', body: JSON.stringify({templates: cfg.templates})});
+  await loadTemplates();
+  log('模板已删除', 'ok');
+}
+
+async function runTemplate() {
+  const i = Number(id('templateList').value);
+  if (!Number.isInteger(i) || !cfg.templates[i]) return;
+  for (const msg of cfg.templates[i].cmds) {
+    await runCmd(msg);
+  }
+}
+
+const weathers = {'太阳':'sun','热':'hot','高温':'heat','云':'cloud','雨':'rain','暴雨':'thunder','风暴':'storm','闪电':'lightning','雪':'snow','冰冻':'freeze','霜冻':'frost','冰':'ice','薄雾':'mist','雾':'fog','沙漠':'desert'};
+id('weather').innerHTML = Object.entries(weathers).map(([k,v]) => `<option value="${v}">${k}</option>`).join('');
+
+const nav = id('nav');
+for (const [name,label] of TABS) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.dataset.tab = name;
+  b.onclick = () => switchTab(name);
+  nav.appendChild(b);
+}
+(async () => {
+  await resolveApiBase();
+  switchTab('settings');
+  loadConfig().catch(e => log('初始化失败: ' + e.message, 'err'));
+  loadAllData();
+  loadFavorites();
+})();
+</script>
+</body>
+</html>
