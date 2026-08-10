@@ -22,7 +22,7 @@ SDK Server
 | --- | --- |
 | `src/server.js` | HTTP 服务装配、Redis、游戏库、反作弊监听、在线人数轮询 |
 | `src/routes.js` | 路由与业务逻辑（登录、注册、账号中心、管理 API） |
-| `src/store*.js` | 账号/会话/审计持久化（MongoDB / File / MySQL，接口与功能一致） |
+| `src/store*.js` | 账号/会话/审计持久化（MongoDB / SQLite / MySQL，接口与功能一致） |
 | `src/game-db.js` | 游戏侧 `t_player_uid` 预留与封禁黑名单同步 |
 | `src/proto.js` | `query_region_list` protobuf 编码 |
 | `src/responses.js` | 与旧 SDK 对齐的固定响应与 canned 接口 |
@@ -39,7 +39,7 @@ SDK Server
 - 账号 UID 采用 9 位随机分配（`100000000~999999999`），注册时同时写入
   `db_hk4e_user_gio.t_player_uid` 作为玩家 UID 预绑定；
 - `sessionKey`/`comboToken` 只保存 `sha256$` 哈希，不落明文；
-- 审计日志写入 store（MongoDB `audit_logs`、MySQL `sdk_audit_logs` 或文件/SQLite store）；
+- 审计日志写入 store（MongoDB `audit_logs`、SQLite `audit_logs`、MySQL `sdk_audit_logs`）；
 - Redis db 15 用于限流/注册 token，与游戏侧 db 7 隔离；Redis 不可用时回退内存；
 - `query_region_list` 的 golden fixture 保证协议字节级兼容，改动响应结构必须跑 golden 测试。
 

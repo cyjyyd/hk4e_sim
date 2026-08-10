@@ -2,7 +2,7 @@
 
 ## 前置条件
 
-- Node.js 18+；
+- Node.js 22+；
 - 可选：MongoDB（默认 store）、Redis（限流）、MySQL（游戏库/账号）；
 - 与客户端补丁配套的密钥目录 `keys/`；
 - 公网域名与 TLS 证书（建议 nginx 或 Cloudflare Tunnel 终结）。

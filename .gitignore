@@ -14,6 +14,11 @@ gm/favorites.json
 # Runtime data and backups
 data/accounts.json
 data/*.json
+data/*.db
+data/*.sqlite
+data/*.bak
+data/*.db-wal
+data/*.db-shm
 backups/
 
 # Cryptographic keys (never commit)

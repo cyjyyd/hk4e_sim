@@ -14,7 +14,8 @@
 | `dispatch.regions` | `[]` | 区服列表，每项含 `Name/Title/type/DispatchUrl` |
 | `account.autoCreate` | `false` | 禁止游戏登录自动建号 |
 | `account.maxPlayer` | `-1` | 最大在线人数，`-1` 表示不限 |
-| `store.type` | `mongodb` | `mongodb`/`file`/`mysql` |
+| `store.type` | `mongodb` | `mongodb`/`file`/`mysql`；`file` 为 SQLite 实现 |
+| `store.path` | `./data/accounts.db` | SQLite 数据库文件路径（首次启动自动从旧 `accounts.json` 迁移） |
 | `mysql.*` | - | MySQL store 连接参数；例如 `hk4e_sim` 库、同名用户 |
 | `mongodb.*` | - | MongoDB 连接与库/集合 |
 | `admin.apiTokenEnv` | `SDK_ADMIN_TOKEN` | bootstrap 管理员 token 的环境变量名 |

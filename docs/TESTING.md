@@ -6,10 +6,11 @@
 npm test
 ```
 
-当前包含 13 组测试文件，覆盖：
+当前包含 14 组测试文件，覆盖：
 
 - 登录/错误密码/RSA `is_crypto`/verify/combo；
 - MySQL store 全接口读写，以及“注册 → 登录 → verify → combo”端到端链路；
+- SQLite store（原 FileStore）自动从旧 `accounts.json` 迁移；
 - 注册 UID 分配与 `t_player_uid` 预绑定；
 - `query_region_list` 与抓包 golden fixture 字节级对比；
 - 邀请码、维护模式、CF Access、Turnstile、邮件、反作弊、MUIP；
@@ -39,4 +40,4 @@ MySQL 回归测试读取 `config.mysql`，连接失败时自动 skip；
 
 - 游戏协议响应变更必须同步更新 `test/fixtures/query_region_list_golden.b64`；
 - 涉及敏感字段（密码/token/密钥）的测试使用 `example.*` 或临时目录，不写入仓库；
-- 新测试应能脱离真实 MongoDB/Redis/游戏服务运行（用 FileStore 与 FakeGameDb）。
+- 新测试应能脱离真实 MongoDB/Redis/游戏服务运行（用 SQLiteStore 与 FakeGameDb）。

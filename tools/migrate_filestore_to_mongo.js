@@ -2,21 +2,22 @@
 'use strict';
 
 /**
- * Migrate FileStore accounts (data/accounts.json) to MongoDB.
+ * Migrate SQLite/FileStore accounts (data/accounts.db, auto-migrated from
+ * data/accounts.json on first init) to MongoDB.
  *
  * Usage:
  *   node tools/migrate_filestore_to_mongo.js [--drop]
  */
 
-const fs = require('fs');
-const path = require('path');
 const { MongoClient } = require('mongodb');
 const { config, resolve } = require('../src/config');
+const { SQLiteStore } = require('../src/store-sqlite');
 
 async function main() {
   const drop = process.argv.includes('--drop');
-  const filePath = resolve(config.store.path || './data/accounts.json');
-  const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  const store = new SQLiteStore(resolve(config.store.path || './data/accounts.db'));
+  await store.init();
+  const accountsList = await store.listAccounts();
   const mongoCfg = config.mongodb || {};
   const client = new MongoClient(mongoCfg.connectionUri || 'mongodb://localhost:27017', {
     serverSelectionTimeoutMS: 5000,
@@ -28,9 +29,9 @@ async function main() {
   await accounts.createIndex({ username: 1 }, { unique: true });
 
   let inserted = 0;
-  for (const [id, account] of Object.entries(data)) {
+  for (const account of accountsList) {
     const doc = {
-      _id: String(id),
+      _id: account.id,
       username: account.username,
       passwordHash: account.passwordHash || null,
       email: account.email || '',
@@ -43,6 +44,7 @@ async function main() {
     await accounts.updateOne({ _id: doc._id }, { $set: doc }, { upsert: true });
     inserted += 1;
   }
+  await store.close();
   console.log(
     `migrated ${inserted} accounts -> ${mongoCfg.database || 'hk4e_sdk_gio'}.${mongoCfg.collection || 'accounts'}`
   );

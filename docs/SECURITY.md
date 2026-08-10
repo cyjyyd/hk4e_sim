@@ -6,7 +6,7 @@
 
 - `config.json`（含真实域名、可能的 token/口令）；
 - `keys/` 全部私钥与种子；
-- `data/accounts.json` 与 `backups/`（账号哈希、会话哈希、玩家数据）；
+- `data/accounts.db`/`data/accounts.json` 与 `backups/`（账号哈希、会话哈希、玩家数据）；
 - `gm/config.json`、`gm/templates.json`、`gm/favorites.json`；
 - `.env`、日志。
 

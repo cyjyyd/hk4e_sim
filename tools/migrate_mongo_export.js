@@ -8,7 +8,7 @@
  *   mongoexport -d grasscutter -c accounts --jsonArray -o accounts.json
  *
  * Then run:
- *   node tools/migrate_mongo_export.js --in accounts.json --out data/accounts.json
+ *   node tools/migrate_mongo_export.js --in accounts.json --out accounts-export.json
  * or:
  *   node tools/migrate_mongo_export.js --in accounts.json --format sql --out accounts.sql
  *
@@ -67,7 +67,7 @@ function sqlEscape(value) {
   return "'" + String(value).replace(/\\/g, '\\\\').replace(/'/g, "''") + "'";
 }
 
-function toFileStore(accounts) {
+function toJsonAccounts(accounts) {
   const out = {};
   for (const account of accounts) out[account.id] = account;
   return JSON.stringify(out, null, 2);
@@ -147,7 +147,7 @@ function main() {
     process.exit(1);
   }
   const accounts = docs.map(normalizeAccount);
-  const content = args.format === 'sql' ? toSql(accounts) : toFileStore(accounts);
+  const content = args.format === 'sql' ? toSql(accounts) : toJsonAccounts(accounts);
   const outPath = resolve(args.out);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, content);

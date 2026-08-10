@@ -11,7 +11,7 @@
 - 账号体系：注册/登录/改密/邮箱绑定/设备绑定/登录码/找回密码，支持邀请码与维护模式；
 - 管理后台：管理员账号、审计日志、封禁/解封、邀请码、GM 工具（`/admins/gm`）；
 - 安全防护：Turnstile、Cloudflare Access、限流、账号锁定、封禁同步、反作弊日志联动；
-- 存储：MongoDB（默认）、文件、MySQL 三种 store；MySQL 模式支持账号/管理员/会话/审计/邀请码等全部接口；游戏 UID 与 `t_player_uid` 注册预绑定；
+- 存储：MongoDB（默认）、SQLite（原 FileStore）、MySQL 三种 store；三种模式接口与功能一致；游戏 UID 与 `t_player_uid` 注册预绑定；
 - 运维：自动备份、MUIP 在线人数、环境变量覆盖敏感配置、可调日志级别。
 
 ## 文档
@@ -26,7 +26,7 @@
 
 ## 快速开始
 
-要求 Node.js 18+，可选 Redis/MongoDB/MySQL。
+要求 Node.js 22+（SQLite 驱动依赖），可选 Redis/MongoDB/MySQL。
 
 ```bash
 cp config.example.json config.json   # 按需修改
@@ -52,7 +52,7 @@ npm start
 
 ## 安全提示
 
-- `config.json`、`keys/`、`data/accounts.json`、`backups/` 均不纳入 git；
+- `config.json`、`keys/`、`data/accounts.db`、`data/accounts.json`、`backups/` 均不纳入 git；
 - 上线前必须轮换数据库口令、Redis 口令、管理员 token、邮件/验证码密钥；
 - 私服密钥与客户端补丁配套，不能重新生成，更不能公开提交；
 - 默认只监听回环地址，公网入口应通过反向代理并启用 HTTPS。

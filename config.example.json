@@ -69,7 +69,7 @@
   },
   "store": {
     "type": "mongodb",
-    "path": "./data/accounts.json"
+    "path": "./data/accounts.db"
   },
   "mysql": {
     "host": "127.0.0.1",

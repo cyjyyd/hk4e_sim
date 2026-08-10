@@ -9,9 +9,10 @@
     "test": "node --test"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "dependencies": {
+    "better-sqlite3": "^13.0.3",
     "ioredis": "^5.4.1",
     "mongodb": "^6.10.0",
     "mysql2": "^3.11.0",

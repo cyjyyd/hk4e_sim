@@ -60,10 +60,15 @@ async function main() {
       }
     }
   } else if (config.store.type === 'file') {
-    const accountsFile = resolve(config.store.path || './data/accounts.json');
-    if (fs.existsSync(accountsFile)) {
-      fs.copyFileSync(accountsFile, path.join(backupDir, 'accounts.json'));
-      manifest.collections.accounts = 'file';
+    const dbFile = store.filePath || resolve(config.store.path || './data/accounts.db');
+    if (fs.existsSync(dbFile)) {
+      const dest = path.join(backupDir, 'accounts.db');
+      if (store.db && typeof store.db.backup === 'function') {
+        await store.db.backup(dest);
+      } else {
+        fs.copyFileSync(dbFile, dest);
+      }
+      manifest.collections.accounts = 'sqlite';
     }
   } else if (config.store.type === 'mysql') {
     const tables = [
