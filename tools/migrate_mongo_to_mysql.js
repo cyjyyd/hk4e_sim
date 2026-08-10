@@ -18,6 +18,7 @@ const { MySQLStore } = require('../src/store-mysql');
 
 const DROP = process.argv.includes('--drop');
 const VERIFY = process.argv.includes('--verify');
+const VERIFY_ONLY = process.argv.includes('--verify-only');
 
 const TABLES = [
   'sdk_accounts',
@@ -497,6 +498,18 @@ async function main() {
   await store.init();
   const db = await connectMongo();
   try {
+    if (VERIFY_ONLY) {
+      const result = await verify(db, store.pool);
+      console.log('verified collections:', result.checks.join(', '));
+      if (result.errors.length) {
+        console.error('VERIFY FAILED:');
+        for (const error of result.errors) console.error(' -', error);
+        process.exitCode = 1;
+      } else {
+        console.log('verify: ALL OK');
+      }
+      return;
+    }
     if (DROP) {
       await truncateAll(store.pool);
       console.log('dropped existing sdk_* rows');

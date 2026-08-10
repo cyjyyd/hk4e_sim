@@ -47,10 +47,12 @@ node tools/backup.js manual-smoke 30
 
 ```bash
 node tools/migrate_mongo_to_mysql.js --drop --verify
+node tools/migrate_mongo_to_mysql.js --verify-only
 ```
 
 `--drop` 会清空 `hk4e_sim` 的 `sdk_*` 表后重新迁移，`--verify` 会逐集合比对
 Mongo 与 MySQL 的数据（账号、管理员、会话、审计、设置、邀请码、邮箱验证、登录码）。
+`--verify-only` 只做比对，不修改数据。
 迁移完成后把 `config.json` 的 `store.type` 改为 `mysql` 并重启服务。
 
 ## 日志
