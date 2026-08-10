@@ -234,6 +234,10 @@ class MySQLStore {
     };
   }
 
+  docToAccount(row) {
+    return this.rowToAccount(row);
+  }
+
   async getAccountByName(username) {
     const [rows] = await this.pool.query('SELECT * FROM sdk_accounts WHERE username = ?', [username]);
     return this.rowToAccount(rows[0]);

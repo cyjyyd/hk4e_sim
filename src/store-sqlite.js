@@ -279,6 +279,10 @@ class SQLiteStore {
     };
   }
 
+  docToAccount(row) {
+    return this.rowToAccount(row);
+  }
+
   async getAccountByName(username) {
     return this.rowToAccount(this.db.prepare('SELECT * FROM accounts WHERE username = ?').get(username));
   }
