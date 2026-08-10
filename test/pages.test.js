@@ -33,6 +33,7 @@ test('registration page and default index page scripts are syntactically valid',
   const indexPath = path.join(__dirname, '..', 'index.html');
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
   checkScriptSyntax('index', indexHtml);
+  assert.ok(indexHtml.includes('setInterval(refreshStatus, 10000)'), 'index should periodically refresh status');
 });
 
 test('all page titles carry the WDGenKit brand', () => {

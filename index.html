@@ -154,15 +154,24 @@
     <div class="foot">✦ 愿风指引你的道路 ✦</div>
   </div>
   <script>
-    fetch('/status/server').then(r => r.json()).then(d => {
-      const s = d && d.status || {};
-      document.getElementById('st').textContent = s.maintenance ? '维护中' : '运行中';
-      document.getElementById('st').style.color = s.maintenance ? '#ff9b9b' : '#a7e3df';
-      document.getElementById('pc').textContent = String(s.playerCount === undefined ? '–' : s.playerCount);
-      document.getElementById('ver').textContent = s.version || '3.2.0';
-    }).catch(() => {
-      document.getElementById('st').textContent = '未知';
-    });
+    let statusLoaded = false;
+    function refreshStatus() {
+      fetch('/status/server', { cache: 'no-store' }).then(r => r.json()).then(d => {
+        const s = d && d.status || {};
+        document.getElementById('st').textContent = s.maintenance ? '维护中' : '运行中';
+        document.getElementById('st').style.color = s.maintenance ? '#ff9b9b' : '#a7e3df';
+        document.getElementById('pc').textContent = String(s.playerCount === undefined ? '–' : s.playerCount);
+        document.getElementById('ver').textContent = s.version || '3.2.0';
+        statusLoaded = true;
+      }).catch(() => {
+        if (!statusLoaded) {
+          document.getElementById('st').textContent = '未知';
+          document.getElementById('pc').textContent = '–';
+        }
+      });
+    }
+    refreshStatus();
+    setInterval(refreshStatus, 10000);
   </script>
 </body>
 </html>
