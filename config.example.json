@@ -68,7 +68,7 @@
     }
   },
   "store": {
-    "type": "mongodb",
+    "type": "mysql",
     "path": "./data/accounts.db"
   },
   "mysql": {

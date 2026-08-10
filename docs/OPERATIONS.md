@@ -43,6 +43,16 @@ node tools/backup.js manual-smoke 30
 恢复时把对应 SQLite `accounts.db`/Mongo 集合/MySQL 表数据导入，
 并核对 `t_player_uid.json` 与游戏库映射一致。
 
+## 从 MongoDB 迁移到 MySQL
+
+```bash
+node tools/migrate_mongo_to_mysql.js --drop --verify
+```
+
+`--drop` 会清空 `hk4e_sim` 的 `sdk_*` 表后重新迁移，`--verify` 会逐集合比对
+Mongo 与 MySQL 的数据（账号、管理员、会话、审计、设置、邀请码、邮箱验证、登录码）。
+迁移完成后把 `config.json` 的 `store.type` 改为 `mysql` 并重启服务。
+
 ## 日志
 
 - `SDK_LOG_LEVEL=info`：只输出启动、登录/注册/combo、邮件、封禁等关键事件；

@@ -40,6 +40,7 @@ class MySQLStore {
       waitForConnections: true,
       connectionLimit: 10,
       charset: 'utf8mb4',
+      timezone: 'Z',
     });
     await this.ensureSchema();
     await this.normalizeTokens();
