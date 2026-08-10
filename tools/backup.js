@@ -6,8 +6,8 @@
  *   label - backup directory name under backups/auto (default: ISO timestamp)
  *   keep  - number of old backups to keep (default: 30)
  *
- * Dumps MongoDB collections (accounts/admins/sessions/audit/settings), the
- * game-side t_player_uid mapping table, and a copy of config.json.
+ * Dumps store data (MongoDB collections / MySQL tables / file or SQLite file),
+ * the game-side t_player_uid mapping table, and a copy of config.json.
  */
 
 const fs = require('fs');
@@ -64,6 +64,29 @@ async function main() {
     if (fs.existsSync(accountsFile)) {
       fs.copyFileSync(accountsFile, path.join(backupDir, 'accounts.json'));
       manifest.collections.accounts = 'file';
+    }
+  } else if (config.store.type === 'mysql') {
+    const tables = [
+      'sdk_accounts',
+      'sdk_admins',
+      'sdk_admin_pending',
+      'sdk_admin_sessions',
+      'sdk_web_sessions',
+      'sdk_password_resets',
+      'sdk_settings',
+      'sdk_invite_codes',
+      'sdk_email_verifications',
+      'sdk_login_codes',
+      'sdk_audit_logs',
+    ];
+    for (const name of tables) {
+      try {
+        const [rows] = await store.pool.query(`SELECT * FROM \`${name}\``);
+        fs.writeFileSync(path.join(backupDir, `${name}.json`), JSON.stringify(rows, null, 2));
+        manifest.collections[name] = rows.length;
+      } catch (e) {
+        manifest.collections[name] = 'unavailable';
+      }
     }
   }
 

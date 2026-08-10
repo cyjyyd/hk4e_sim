@@ -33,6 +33,10 @@ if (process.env.SDK_TURNSTILE_ENABLED !== undefined) {
   config.turnstile.enabled = process.env.SDK_TURNSTILE_ENABLED !== 'false';
 }
 if (process.env.SDK_REDIS_PASSWORD) config.redis.password = process.env.SDK_REDIS_PASSWORD;
+if (process.env.SDK_MYSQL_HOST) config.mysql.host = process.env.SDK_MYSQL_HOST;
+if (process.env.SDK_MYSQL_PORT) config.mysql.port = Number(process.env.SDK_MYSQL_PORT);
+if (process.env.SDK_MYSQL_USER) config.mysql.user = process.env.SDK_MYSQL_USER;
+if (process.env.SDK_MYSQL_DATABASE) config.mysql.database = process.env.SDK_MYSQL_DATABASE;
 if (process.env.SDK_MYSQL_PASSWORD) config.mysql.password = process.env.SDK_MYSQL_PASSWORD;
 if (process.env.SDK_EMAIL_CONSOLE_MODE !== undefined) {
   config.email.consoleMode = process.env.SDK_EMAIL_CONSOLE_MODE !== 'false';

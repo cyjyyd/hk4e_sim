@@ -42,7 +42,7 @@ test('CF Access verifier accepts valid JWT with matching aud/iss/signature', asy
   const verifier = new CfAccessVerifier({
     cloudflareAccess: {
       enabled: true,
-      teamDomain: 'example.cloudflareaccess.com',
+      teamDomain: '',
       aud: 'my-app-aud',
       certs: [{ kid: 'k1', cert: certPem }],
       allowInternal: false,
@@ -64,7 +64,7 @@ test('CF Access verifier accepts keys derived from JWK n/e (no x5c)', async () =
   const verifier = new CfAccessVerifier({
     cloudflareAccess: {
       enabled: true,
-      teamDomain: 'example.cloudflareaccess.com',
+      teamDomain: '',
       aud: 'my-app-aud',
       certs: [{ kid: 'k1', cert: jwkToPem(jwk.n, jwk.e) }],
       allowInternal: false,
@@ -86,7 +86,7 @@ test('CF Access verifier accepts JWT from Cf-Access-Jwt-Assertion header', async
   const verifier = new CfAccessVerifier({
     cloudflareAccess: {
       enabled: true,
-      teamDomain: 'example.cloudflareaccess.com',
+      teamDomain: '',
       aud: 'my-app-aud',
       certs: [{ kid: 'k1', cert: certPem }],
       allowInternal: false,
@@ -108,7 +108,7 @@ test('CF Access verifier rejects wrong aud, expired JWT, and missing headers', a
   const verifier = new CfAccessVerifier({
     cloudflareAccess: {
       enabled: true,
-      teamDomain: 'example.cloudflareaccess.com',
+      teamDomain: '',
       aud: 'my-app-aud',
       certs: [{ kid: 'k1', cert: certPem }],
       allowInternal: false,

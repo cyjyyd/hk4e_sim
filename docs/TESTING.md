@@ -6,9 +6,10 @@
 npm test
 ```
 
-当前包含 11 组测试文件，覆盖：
+当前包含 13 组测试文件，覆盖：
 
 - 登录/错误密码/RSA `is_crypto`/verify/combo；
+- MySQL store 全接口读写，以及“注册 → 登录 → verify → combo”端到端链路；
 - 注册 UID 分配与 `t_player_uid` 预绑定；
 - `query_region_list` 与抓包 golden fixture 字节级对比；
 - 邀请码、维护模式、CF Access、Turnstile、邮件、反作弊、MUIP；
@@ -25,6 +26,9 @@ npm test
 - `test/cf-access.test.js`
 
 其余测试（proto、pages、config、email、muip、anticheat）不依赖密钥。
+
+MySQL 回归测试读取 `config.mysql`，连接失败时自动 skip；
+本地验证需要 `hk4e_sim` 库可访问（测试数据会在用例结束后清理）。
 
 ## 配置依赖
 

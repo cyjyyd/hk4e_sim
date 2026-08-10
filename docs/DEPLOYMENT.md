@@ -18,6 +18,9 @@ npm test
 npm start
 ```
 
+若使用 MySQL store（`store.type=mysql`），只需在 `config.json` 的 `mysql.*` 中填写
+库名、同名用户与口令；服务启动时会自动创建 `sdk_*` 全套表，无需手工建表。
+
 ## systemd
 
 示例（`/etc/systemd/system/genshin-sdk.service`）：
@@ -85,7 +88,7 @@ systemctl daemon-reload
 systemctl enable --now genshin-sdk-backup.timer
 ```
 
-备份内容包括 MongoDB 集合、`t_player_uid` 与 `config.json`，保留最近 30 份，
+备份内容包括 MongoDB 集合（或 MySQL `sdk_*` 表）、`t_player_uid` 与 `config.json`，保留最近 30 份，
 输出到 `backups/auto/`（该目录不提交 git）。
 
 ## 上线检查清单

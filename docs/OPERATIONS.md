@@ -39,7 +39,8 @@ node src/admin.js invite-revoke <code>
 node tools/backup.js manual-smoke 30
 ```
 
-备份目录 `backups/auto/`。恢复时把对应 `accounts.json`/Mongo 集合导入，
+备份目录 `backups/auto/`。`store.type=mysql` 时会按表导出 `sdk_*` JSON。
+恢复时把对应 `accounts.json`/Mongo 集合/MySQL 表数据导入，
 并核对 `t_player_uid.json` 与游戏库映射一致。
 
 ## 日志

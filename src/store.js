@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { hashToken, isHashed } = require('./token-utils');
 const { MongoDBStore } = require('./store-mongo');
+const { MySQLStore } = require('./store-mysql');
 
 class FileStore {
   constructor(filePath) {
@@ -358,196 +359,13 @@ class FileStore {
   }
 }
 
-class MySQLStore {
-  constructor(cfg) {
-    this.cfg = cfg;
-  }
-
-  async init() {
-    let mysql;
-    try {
-      mysql = require('mysql2/promise');
-    } catch (e) {
-      throw new Error('mysql2 is not installed; run `npm install mysql2` to use the MySQL store');
-    }
-    this.pool = mysql.createPool({
-      host: this.cfg.host,
-      port: this.cfg.port,
-      user: this.cfg.user,
-      password: this.cfg.password,
-      database: this.cfg.database,
-      waitForConnections: true,
-      connectionLimit: 10,
-    });
-    await this.pool.query(`
-      CREATE TABLE IF NOT EXISTS sdk_accounts (
-        id BIGINT UNSIGNED PRIMARY KEY,
-        username VARCHAR(64) NOT NULL UNIQUE,
-        password_hash VARCHAR(255) NULL,
-        email VARCHAR(128) NULL,
-        token VARCHAR(128) NULL,
-        session_key VARCHAR(128) NULL,
-        permissions TEXT NULL,
-        reserved_player_id INT NULL,
-        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-        INDEX idx_token (token),
-        INDEX idx_session_key (session_key)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-    `);
-    await this.normalizeTokens();
-  }
-
-  async normalizeTokens() {
-    const [rows] = await this.pool.query(
-      'SELECT id, session_key, token FROM sdk_accounts WHERE session_key IS NOT NULL OR token IS NOT NULL'
-    );
-    for (const row of rows) {
-      if (row.session_key && !isHashed(row.session_key)) {
-        await this.pool.query('UPDATE sdk_accounts SET session_key = ? WHERE id = ?', [
-          hashToken(row.session_key),
-          row.id,
-        ]);
-      }
-      if (row.token && !isHashed(row.token)) {
-        await this.pool.query('UPDATE sdk_accounts SET token = ? WHERE id = ?', [
-          hashToken(row.token),
-          row.id,
-        ]);
-      }
-    }
-  }
-
-  rowToAccount(row) {
-    return row ? {
-      id: String(row.id),
-      username: row.username,
-      passwordHash: row.password_hash,
-      email: row.email || '',
-      token: row.token,
-      sessionKey: row.session_key,
-      permissions: row.permissions ? JSON.parse(row.permissions) : [],
-      reservedPlayerId: row.reserved_player_id || 0,
-    } : null;
-  }
-
-  async getAccountByName(username) {
-    const [rows] = await this.pool.query('SELECT * FROM sdk_accounts WHERE username = ?', [username]);
-    return this.rowToAccount(rows[0]);
-  }
-
-  async getAccountById(id) {
-    const [rows] = await this.pool.query('SELECT * FROM sdk_accounts WHERE id = ?', [Number(id)]);
-    return this.rowToAccount(rows[0]);
-  }
-
-  async listAccounts() {
-    const [rows] = await this.pool.query('SELECT * FROM sdk_accounts ORDER BY id');
-    return rows.map((row) => this.rowToAccount(row));
-  }
-
-  async nextId() {
-    const [rows] = await this.pool.query('SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM sdk_accounts');
-    return Number(rows[0].next_id);
-  }
-
-  async createAccount({ username, passwordHash, email = '', reservedPlayerId = 0, id = null }) {
-    const accountId = id !== null ? Number(id) : await this.nextId();
-    await this.pool.query(
-      'INSERT INTO sdk_accounts (id, username, password_hash, email, permissions, reserved_player_id) VALUES (?, ?, ?, ?, ?, ?)',
-      [accountId, username, passwordHash, email, JSON.stringify([]), reservedPlayerId]
-    );
-    return this.getAccountById(accountId);
-  }
-
-  async updateAccount(account) {
-    await this.pool.query(
-      `UPDATE sdk_accounts
-       SET password_hash = ?, email = ?, token = ?, session_key = ?, permissions = ?
-       WHERE id = ?`,
-      [
-        account.passwordHash,
-        account.email || '',
-        account.token,
-        account.sessionKey,
-        JSON.stringify(account.permissions || []),
-        Number(account.id),
-      ]
-    );
-  }
-
-  async removeAccount(id) {
-    const uid = Number(id);
-    await this.pool.query('DELETE FROM sdk_accounts WHERE id = ?', [uid]);
-    try {
-      await this.pool.query('DELETE FROM sdk_web_sessions WHERE uid = ?', [uid]);
-      await this.pool.query('DELETE FROM sdk_password_resets WHERE uid = ?', [uid]);
-    } catch (e) {
-      // Web session/reset tables may not exist in the MySQL store skeleton yet.
-    }
-  }
-
-  async getSetting(key) {
-    try {
-      const [rows] = await this.pool.query('SELECT value FROM sdk_settings WHERE `key` = ?', [String(key)]);
-      if (!rows.length) return null;
-      try {
-        return JSON.parse(rows[0].value);
-      } catch (e) {
-        return rows[0].value;
-      }
-    } catch (e) {
-      return null;
-    }
-  }
-
-  async setSetting(key, value) {
-    try {
-      await this.pool.query(
-        'INSERT INTO sdk_settings (`key`, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)',
-        [String(key), JSON.stringify(value)]
-      );
-    } catch (e) {
-      // settings table may not exist in the MySQL store skeleton yet
-    }
-  }
-
-  async createInviteCode() {
-    return null;
-  }
-
-  async getInviteByCodeHash() {
-    return null;
-  }
-
-  async listInviteCodes() {
-    return [];
-  }
-
-  async markInviteUsed() {
-    return false;
-  }
-
-  async revokeInvite() {}
-
-  async upsertEmailVerification() {}
-
-  async getEmailVerification() {
-    return null;
-  }
-
-  async updateEmailVerification() {}
-
-  async deleteEmailVerification() {}
-}
-
 async function createStore(config) {
   const storeConfig = config.store || {};
   if (storeConfig.type === 'mongodb') {
     return new MongoDBStore(config.mongodb || {});
   }
   if (storeConfig.type === 'mysql') {
-    return new MySQLStore(config.mysql);
+    return new MySQLStore(config.mysql || {});
   }
   const filePath = require('./config').resolve(storeConfig.path || './data/accounts.json');
   return new FileStore(filePath);

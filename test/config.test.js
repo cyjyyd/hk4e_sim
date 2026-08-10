@@ -25,6 +25,9 @@ test('example config contains no deployment secrets or private domains', () => {
   assert.equal(example.muip.signSecret, '');
   assert.equal(example.turnstile.siteKey, '');
   assert.equal(example.turnstile.secretKey, '');
+  assert.equal(example.mysql.user, 'hk4e_sim');
+  assert.equal(example.mysql.database, 'hk4e_sim');
+  assert.doesNotMatch(example.mysql.password, /jsy76nBmEpmWFXjd/);
 });
 
 test('public source does not reference private deployment paths or domains', () => {

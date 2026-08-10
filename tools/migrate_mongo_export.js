@@ -85,10 +85,17 @@ function toSql(accounts) {
     '  permissions TEXT NULL,',
     '  reserved_player_id INT NULL,',
     '  locale VARCHAR(16) NULL,',
+    '  failed_login_count INT NOT NULL DEFAULT 0,',
+    '  lock_level INT NOT NULL DEFAULT 0,',
+    '  lock_until BIGINT NOT NULL DEFAULT 0,',
+    '  ban_until BIGINT NOT NULL DEFAULT 0,',
     '  ban_reason VARCHAR(255) NULL,',
     '  ban_start_time BIGINT NULL,',
     '  ban_end_time BIGINT NULL,',
     '  is_banned TINYINT(1) NOT NULL DEFAULT 0,',
+    '  cheat_count INT NOT NULL DEFAULT 0,',
+    '  bound_devices JSON NULL,',
+    '  session_key_expires_at BIGINT NOT NULL DEFAULT 0,',
     '  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,',
     '  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,',
     '  INDEX idx_token (token),',
@@ -98,7 +105,7 @@ function toSql(accounts) {
   ];
   for (const a of accounts) {
     lines.push(
-      `INSERT INTO sdk_accounts (id, username, password_hash, email, token, session_key, permissions, reserved_player_id, locale, ban_reason, ban_start_time, ban_end_time, is_banned) VALUES (` +
+      `INSERT INTO sdk_accounts (id, username, password_hash, email, token, session_key, permissions, reserved_player_id, locale, ban_reason, ban_start_time, ban_end_time, is_banned, failed_login_count, lock_level, lock_until, ban_until, cheat_count, bound_devices, session_key_expires_at, created_at) VALUES (` +
         [
           Number(a.id),
           sqlEscape(a.username),
@@ -113,6 +120,14 @@ function toSql(accounts) {
           Number(a.banStartTime) || 0,
           Number(a.banEndTime) || 0,
           a.isBanned ? 1 : 0,
+          0,
+          0,
+          0,
+          Number(a.banEndTime) || 0,
+          0,
+          sqlEscape(JSON.stringify([])),
+          0,
+          sqlEscape(a.createdAt),
         ].join(', ') +
         `);`
     );

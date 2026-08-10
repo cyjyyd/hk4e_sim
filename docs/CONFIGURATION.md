@@ -15,7 +15,7 @@
 | `account.autoCreate` | `false` | 禁止游戏登录自动建号 |
 | `account.maxPlayer` | `-1` | 最大在线人数，`-1` 表示不限 |
 | `store.type` | `mongodb` | `mongodb`/`file`/`mysql` |
-| `mysql.*` | - | MySQL store 连接参数 |
+| `mysql.*` | - | MySQL store 连接参数；例如 `hk4e_sim` 库、同名用户 |
 | `mongodb.*` | - | MongoDB 连接与库/集合 |
 | `admin.apiTokenEnv` | `SDK_ADMIN_TOKEN` | bootstrap 管理员 token 的环境变量名 |
 | `admin.apiToken` | `` | 不建议在文件里填写，优先环境变量 |
@@ -54,7 +54,7 @@
 | `SDK_TURNSTILE_SITE_KEY` / `SDK_TURNSTILE_SECRET_KEY` | Turnstile siteKey/secret |
 | `SDK_TURNSTILE_ENABLED` | `true`/`false` 开关 |
 | `SDK_REDIS_PASSWORD` | Redis 口令 |
-| `SDK_MYSQL_PASSWORD` | MySQL store 口令 |
+| `SDK_MYSQL_HOST` / `SDK_MYSQL_PORT` / `SDK_MYSQL_USER` / `SDK_MYSQL_DATABASE` / `SDK_MYSQL_PASSWORD` | MySQL store 连接参数与口令 |
 | `SDK_GAME_DB_HOST/PORT/USER/PASSWORD/DATABASE` | 游戏库连接 |
 | `SDK_EMAIL_TRANSPORT` / `SDK_EMAIL_FROM` | 邮件通道与发件人 |
 | `SDK_SMTP_*` | SMTP 参数 |
