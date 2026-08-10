@@ -36,6 +36,15 @@ test('registration page and default index page scripts are syntactically valid',
   assert.ok(indexHtml.includes('setInterval(refreshStatus, 10000)'), 'index should periodically refresh status');
 });
 
+test('GM tool page is valid and artifact substats use dropdown selects', () => {
+  const gmPath = path.join(__dirname, '..', 'gm', 'index.html');
+  const gmHtml = fs.readFileSync(gmPath, 'utf8');
+  checkScriptSyntax('gm', gmHtml);
+  assert.ok(gmHtml.includes('id="artifactSubProp1"'), 'artifact substat dropdown should exist');
+  assert.ok(gmHtml.includes("api('/api/data/ArtifactSubAttribution.txt')"), 'artifact substat data should be loaded');
+  assert.ok(!gmHtml.includes('id="artifactSubProps"'), 'comma-separated substat input should be gone');
+});
+
 test('all page titles carry the WDGenKit brand', () => {
   const pages = [
     loginPage(config),

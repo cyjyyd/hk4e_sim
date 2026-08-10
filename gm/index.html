@@ -26,6 +26,8 @@
     .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
     .row > div{flex:1;min-width:130px}
     .row button{white-space:nowrap}
+    .substats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    @media(max-width:520px){.substats{grid-template-columns:1fr}}
     .hint{font-size:12px;color:var(--muted);margin-top:6px}
     #log{max-height:300px;overflow:auto;font-family:Consolas,monospace;font-size:12px;line-height:1.7;background:rgba(7,14,29,.7);border:1px solid var(--line);border-radius:8px;padding:10px}
     #log div{border-bottom:1px dashed rgba(255,255,255,.05);padding:2px 0}
@@ -194,12 +196,20 @@
         <div><label>圣遗物 ID</label><input id="artifactItemId" list="dlArtifact"></div>
         <div><label>等级（1-20）</label><input id="artifactLevel" type="number" value="20"></div>
         <div><label>主词条 ID</label><input id="artifactMainProp" type="number" value="0" list="dlMainAttr"></div>
-        <div style="flex:2"><label>副词条 ID 列表（逗号分隔）</label><input id="artifactSubProps" placeholder="1,2,3,4"></div>
+        <div style="flex:2">
+          <label>副词条（最多 4 条，留空表示不选）</label>
+          <div class="substats">
+            <select id="artifactSubProp1"><option value="">— 无 —</option></select>
+            <select id="artifactSubProp2"><option value="">— 无 —</option></select>
+            <select id="artifactSubProp3"><option value="">— 无 —</option></select>
+            <select id="artifactSubProp4"><option value="">— 无 —</option></select>
+          </div>
+        </div>
       </div>
       <div class="row" style="margin-top:12px">
         <button onclick="addArtifact()">添加圣遗物</button>
       </div>
-      <p class="hint">主/副词条 ID 请参考 ArtifactMainAttribution.txt / ArtifactSubAttribution.txt。</p>
+      <p class="hint">主词条 ID 可参考 ArtifactMainAttribution.txt；副词条直接在下拉列表中选择。</p>
     </div>
   </section>
 
@@ -467,6 +477,24 @@ function loadAllData() {
   loadData('Dungeon.txt', 'dlDungeon');
   loadData('Artifact.txt', 'dlArtifact');
   loadData('ArtifactMainAttribution.txt', 'dlMainAttr');
+  loadArtifactSubProps();
+}
+
+async function loadArtifactSubProps() {
+  try {
+    const d = await api('/api/data/ArtifactSubAttribution.txt');
+    if (d.retcode === 0) {
+      const options = ['<option value="">— 无 —</option>']
+        .concat((d.data.items || []).map(x => `<option value="${x.id}">${x.id} · ${x.name}</option>`))
+        .join('');
+      for (const idName of ['artifactSubProp1', 'artifactSubProp2', 'artifactSubProp3', 'artifactSubProp4']) {
+        const el = id(idName);
+        if (el) el.innerHTML = options;
+      }
+    }
+  } catch (e) {
+    // dropdowns stay with the empty option when data is unavailable
+  }
 }
 
 async function saveSettings() {
@@ -557,7 +585,10 @@ async function addArtifact() {
     item_count: 1,
     level: Number(id('artifactLevel').value) || 1,
     mainPropId: Number(id('artifactMainProp').value) || 0,
-    appendPropIdList: id('artifactSubProps').value.split(/[,，\s]+/).filter(Boolean)
+    appendPropIdList: ['artifactSubProp1','artifactSubProp2','artifactSubProp3','artifactSubProp4']
+      .map(n => id(n).value.trim())
+      .filter(Boolean)
+      .map(Number)
   })});
   if (d.retcode === 0 && d.data && d.data.retcode === 0) {
     log('✓ 圣遗物已添加', 'ok');
