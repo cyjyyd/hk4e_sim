@@ -20,6 +20,9 @@ node src/admin.js invite-list
 node src/admin.js invite-revoke <code>
 ```
 
+管理后台的“邀请码”页也可直接生成/作废邀请码。普通管理员每天默认可生成 10 次
+（`config.admin.inviteDailyLimit`），超级管理员不限制；auditor 角色只读。
+
 ## 维护模式
 
 管理后台 `POST /admins/maintenance` 或环境变量 `SDK_MAINTENANCE_ENABLED`。

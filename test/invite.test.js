@@ -84,7 +84,7 @@ async function setup() {
     ...config,
     redis: { ...(config.redis || {}), enabled: false },
     turnstile: { ...(config.turnstile || {}), enabled: false },
-    admin: { apiToken: 'test-admin-token', sessionTtlMs: 86400000, pairTtlMs: 900000 },
+    admin: { apiToken: 'test-admin-token', sessionTtlMs: 86400000, pairTtlMs: 900000, inviteDailyLimit: 2 },
     web: {
       ...(config.web || {}),
       registration: {
@@ -172,6 +172,46 @@ test('invite mode: email-code requires valid invite and register consumes it onc
   const again = await requestRegisterCode(handler, 'c@example.com', 'INVITE123');
   assert.equal(again.res.body.retcode, 0);
   assert.equal(await store.getEmailVerification('c@example.com'), null);
+});
+
+test('email-code for register does not send to an already registered email', async () => {
+  const { handler, store } = await setup();
+  await store.createAccount({
+    id: 700000001,
+    username: 'takenuser',
+    passwordHash: 'scrypt$x',
+    email: 'taken@example.com',
+  });
+  await createInvite(store, 'INVITE-REG-DUP');
+
+  const result = await requestRegisterCode(handler, 'taken@example.com', 'INVITE-REG-DUP');
+  assert.equal(result.res.body.retcode, 0);
+  assert.equal(result.res.body.message, '若信息有效，验证码已发送');
+  assert.equal(await store.getEmailVerification('taken@example.com'), null);
+  assert.ok(!result.logs.some((line) => line.includes('taken@example.com')), 'email send should not be logged');
+});
+
+test('email-code for bind_email rejects email already used by another account', async () => {
+  const { handler, store } = await setup();
+  await store.createAccount({
+    id: 700000002,
+    username: 'owner',
+    passwordHash: 'scrypt$x',
+    email: 'owner@example.com',
+  });
+  await store.createAccount({ id: 700000003, username: 'requester', passwordHash: 'scrypt$x' });
+  await store.createWebSession({ token: 'bind-token', uid: '700000003', expiresAt: Date.now() + 60000 });
+
+  const res = await callHandler(handler, {
+    method: 'POST',
+    path: '/authentication/email-code',
+    headers: { authorization: 'Bearer bind-token' },
+    body: { email: 'owner@example.com', purpose: 'bind_email' },
+  });
+  assert.equal(res.status, 409);
+  assert.equal(res.body.retcode, 1);
+  assert.equal(res.body.message, '该邮箱已被使用');
+  assert.equal(await store.getEmailVerification('owner@example.com'), null);
 });
 
 test('invite mode: register rejects missing/wrong invite and wrong email code', async () => {
@@ -299,4 +339,71 @@ test('admin API can generate, list and revoke invites', async () => {
   assert.equal(revoke.body.retcode, 0);
   const invite = await store.getInviteByCodeHash(hashToken(code));
   assert.equal(invite.status, 'disabled');
+});
+
+test('regular admin invite generation is limited and superadmin is not', async () => {
+  const { handler, store } = await setup();
+  await store.createAdmin({ username: 'regadmin', passwordHash: 'scrypt$x', role: 'admin' });
+  await store.createAdminSession({ token: 'reg-token', adminUsername: 'regadmin', expiresAt: Date.now() + 60000 });
+  assert.ok(await store.getAdminSession('reg-token'), 'admin session should exist');
+  const h = { authorization: 'Bearer reg-token' };
+
+  const me = await callHandler(handler, { method: 'GET', path: '/admins/me', headers: h });
+  assert.ok(me.body && me.body.data, JSON.stringify(me.body));
+  assert.equal(me.body.data.inviteLimit, 2);
+  assert.equal(me.body.data.inviteRemainingToday, 2);
+
+  const first = await callHandler(handler, {
+    method: 'POST',
+    path: '/admins/invites',
+    headers: h,
+    body: { count: 2, note: 'quota test' },
+  });
+  assert.equal(first.body.retcode, 0, JSON.stringify(first.body));
+
+  const over = await callHandler(handler, {
+    method: 'POST',
+    path: '/admins/invites',
+    headers: h,
+    body: { count: 1 },
+  });
+  assert.equal(over.status, 403);
+  assert.match(over.body.message, /上限/);
+
+  const superGen = await callHandler(handler, {
+    method: 'POST',
+    path: '/admins/invites',
+    headers: { 'x-admin-token': 'test-admin-token' },
+    body: { count: 3 },
+  });
+  assert.equal(superGen.body.retcode, 0, JSON.stringify(superGen.body));
+});
+
+test('invites can be revoked by hash id from admin list', async () => {
+  const { handler, store } = await setup();
+  const h = { 'x-admin-token': 'test-admin-token' };
+  const gen = await callHandler(handler, {
+    method: 'POST',
+    path: '/admins/invites',
+    headers: h,
+    body: { count: 1, note: 'revoke by id' },
+  });
+  assert.equal(gen.body.retcode, 0);
+
+  const list = await callHandler(handler, { method: 'GET', path: '/admins/invites', headers: h });
+  const invite = list.body.data.invites.find((i) => i.note === 'revoke by id');
+  assert.ok(invite);
+
+  const revoke = await callHandler(handler, {
+    method: 'POST',
+    path: '/admins/invites/revoke',
+    headers: h,
+    body: { id: invite.id },
+  });
+  assert.equal(revoke.body.retcode, 0, JSON.stringify(revoke.body));
+
+  const invites = await store.listInviteCodes();
+  const stored = invites.find((i) => String(i.codeHash).startsWith(invite.id));
+  assert.ok(stored);
+  assert.equal(stored.status, 'disabled');
 });

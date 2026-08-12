@@ -26,6 +26,7 @@ function registrationPage(token, config) {
         <input name="inviteCode" autocomplete="off" maxlength="32" placeholder="请输入邀请码" ${requireInvite ? 'required' : ''}>
         <label>用户名</label>
         <input name="username" autocomplete="username" minlength="3" maxlength="32" pattern="[A-Za-z0-9_\\-]{3,32}" title="3-32 位字母、数字、下划线或中划线" placeholder="3-32 位字母、数字、下划线或中划线" required>
+        <span id="usernameStatus" class="hint"></span>
         <label>密码（至少 8 位，需含字母和数字）</label>
         <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="64" placeholder="至少 8 位，需含字母和数字" required>
         <label>确认密码</label>
@@ -51,10 +52,10 @@ function registrationPage(token, config) {
       if (f.inviteCode && f.inviteCode.required && !inviteCode) { msg.className='msg err'; msg.textContent='请先填写邀请码'; return; }
       const btn = document.getElementById('sendCode');
       btn.disabled = true;
-      const payload = { email, purpose: 'register', inviteCode };
+      const body = { email, purpose: 'register', inviteCode };
       ${turnstileField}
       try {
-        const r = await fetch('/authentication/email-code', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        const r = await fetch('/authentication/email-code', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
         const d = await r.json();
         msg.className='msg ' + (d.retcode===0?'ok':'err');
         msg.textContent = d.message || '发送结果未知';
@@ -73,6 +74,34 @@ function registrationPage(token, config) {
         msg.className='msg err'; msg.textContent='发送失败，请重试'; btn.disabled = false;
         if (window.turnstile) window.turnstile.reset();
       }
+    });
+    let usernameTimer = null;
+    const usernameInput = document.querySelector('input[name="username"]');
+    if (usernameInput) usernameInput.addEventListener('input', () => {
+      clearTimeout(usernameTimer);
+      const value = usernameInput.value.trim();
+      const status = document.getElementById('usernameStatus');
+      if (!value) { status.textContent = ''; status.className = 'hint'; return; }
+      if (!/^[A-Za-z0-9_\\-]{3,32}$/.test(value)) {
+        status.textContent = '用户名需为 3-32 位字母、数字、下划线或中划线';
+        status.className = 'hint err';
+        return;
+      }
+      status.textContent = '检查中…';
+      status.className = 'hint';
+      usernameTimer = setTimeout(async () => {
+        try {
+          const r = await fetch('/authentication/check-username?username=' + encodeURIComponent(value));
+          const d = await r.json();
+          if (d.retcode === 0 && d.data && d.data.valid) {
+            status.textContent = d.data.available ? '✓ 用户名可用' : '✗ 用户名已被使用';
+            status.className = 'hint ' + (d.data.available ? 'ok' : 'err');
+          }
+        } catch (e) {
+          status.textContent = '';
+          status.className = 'hint';
+        }
+      }, 350);
     });
     document.getElementById('reg').addEventListener('submit', async (e) => {
       e.preventDefault();

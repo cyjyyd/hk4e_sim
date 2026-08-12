@@ -9,7 +9,7 @@
 - 游戏登录：`shield/api/login`（明文与 `is_crypto=true` RSA 密文）、`shield/api/verify`、
   `combo/granter/login/v2/login`；
 - 账号体系：注册/登录/改密/邮箱绑定/设备绑定/登录码/找回密码，支持邀请码与维护模式；
-- 管理后台：管理员账号、审计日志、封禁/解封、邀请码、GM 工具（`/admins/gm`）；
+- 管理后台：管理员账号、审计日志、封禁/解封、邀请码（普通管理员每日限额、超级管理员不限）、GM 工具（`/admins/gm`）；
 - 安全防护：Turnstile、Cloudflare Access、限流、账号锁定、封禁同步、反作弊日志联动；
 - 存储：MongoDB（默认）、SQLite（原 FileStore）、MySQL 三种 store；三种模式接口与功能一致；游戏 UID 与 `t_player_uid` 注册预绑定；
 - 运维：自动备份、MUIP 在线人数、环境变量覆盖敏感配置、可调日志级别。

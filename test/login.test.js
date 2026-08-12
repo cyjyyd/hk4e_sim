@@ -214,6 +214,29 @@ test('registration rejects duplicate usernames and short passwords', async () =>
   assert.equal(short.body.retcode, 1);
 });
 
+test('username availability endpoint reports taken, free and invalid names', async () => {
+  const { handler, store } = await setup();
+  await store.createAccount({ id: 700000004, username: 'availuser', passwordHash: 'scrypt$x' });
+
+  const taken = await callHandler(handler, {
+    method: 'GET',
+    path: '/authentication/check-username?username=availuser',
+  });
+  assert.deepEqual(taken.body.data, { valid: true, available: false });
+
+  const free = await callHandler(handler, {
+    method: 'GET',
+    path: '/authentication/check-username?username=brandnewuser',
+  });
+  assert.deepEqual(free.body.data, { valid: true, available: true });
+
+  const invalid = await callHandler(handler, {
+    method: 'GET',
+    path: '/authentication/check-username?username=ab',
+  });
+  assert.deepEqual(invalid.body.data, { valid: false, available: false });
+});
+
 test('registration allocates unique 9-digit UID and reserves t_player_uid', async () => {
   const { handler, gameDb } = await setup();
   const reg = await register(handler, 'uidtest', 'password123');

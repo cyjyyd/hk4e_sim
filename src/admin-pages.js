@@ -83,7 +83,7 @@ function dashboardPage() {
     'WDGenKit · 管理后台',
     `<div class="card">
       <h1>SDK 管理后台</h1>
-      <nav class="tabs"><a href="#" id="tab-accounts">账号管理</a><a href="#" id="tab-maintenance">维护模式</a><a href="#" id="tab-audit">审计日志</a><a href="#" id="tab-admins">管理员</a><a href="/admins/gm">GM 工具</a><a href="/">主页</a><a href="#" id="logout" style="margin-left:auto">退出</a></nav>
+      <nav class="tabs"><a href="#" id="tab-accounts">账号管理</a><a href="#" id="tab-maintenance">维护模式</a><a href="#" id="tab-audit">审计日志</a><a href="#" id="tab-invites">邀请码</a><a href="#" id="tab-admins">管理员</a><a href="/admins/gm">GM 工具</a><a href="/">主页</a><a href="#" id="logout" style="margin-left:auto">退出</a></nav>
       <div id="content"></div>
     </div>`,
     `const token = localStorage.getItem('sdk_admin_token');
@@ -133,6 +133,56 @@ function dashboardPage() {
       window.unban = async function(uid) { const d = await api('/admins/accounts/'+uid+'/unban', {method:'POST', body:'{}'}); alert(d.message||'OK'); await loadAccounts(); };
       window.del = async function(uid) { if(!confirm('确认删除 '+uid+'?')) return; const d = await api('/admins/accounts/'+uid, {method:'DELETE'}); alert(d.message||'OK'); await loadAccounts(); };
       function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+      async function showInvites() {
+        me = await api('/admins/me');
+        const quota = me.data || {};
+        const d = await api('/admins/invites');
+        const unlimited = quota.inviteLimit === -1;
+        const quotaText = unlimited
+          ? '<span class="ok">超级管理员：邀请码生成不限次数</span>'
+          : '今日已生成 <b>' + (quota.inviteUsedToday||0) + '</b> / <b>' + quota.inviteLimit + '</b>，剩余 <b>' + quota.inviteRemainingToday + '</b>';
+        const readonly = quota.role === 'auditor';
+        const form = readonly ? '' :
+          '<div class="toolbar" style="flex-wrap:wrap;gap:8px">' +
+            '<input id="inv-count" type="number" min="1" max="100" value="1" style="width:90px" title="数量">' +
+            '<input id="inv-ttl" type="number" min="1" max="365" value="30" style="width:100px" title="有效天数">' +
+            '<input id="inv-max" type="number" min="1" max="100" value="1" style="width:90px" title="可用次数">' +
+            '<input id="inv-note" placeholder="备注（可选）" style="flex:1;min-width:160px">' +
+            '<button onclick="generateInvites()">生成邀请码</button>' +
+          '</div><div id="invMsg" class="msg"></div>';
+        document.getElementById('content').innerHTML =
+          '<h3>邀请码</h3><p class="hint">' + quotaText + '</p>' + form +
+          '<table style="margin-top:10px"><thead><tr><th>ID</th><th>状态</th><th>已用/上限</th><th>过期时间</th><th>创建人</th><th>备注</th><th>操作</th></tr></thead><tbody>' +
+          (d.data.invites || []).map(inv =>
+            '<tr><td><code>' + esc(inv.id) + '</code></td><td>' + esc(inv.status) + '</td><td>' + inv.usedCount + '/' + inv.maxUses + '</td><td>' + esc(inv.expiresAt ? new Date(inv.expiresAt).toLocaleString() : '') + '</td><td>' + esc(inv.createdBy) + '</td><td>' + esc(inv.note) + '</td><td>' +
+            (readonly ? '' : '<button class="danger" onclick="revokeInvite(\\'' + inv.id + '\\')">作废</button>') +
+            '</td></tr>'
+          ).join('') + '</tbody></table>';
+      }
+      window.generateInvites = async function() {
+        const body = {
+          count: Math.max(1, Number(document.getElementById('inv-count').value) || 1),
+          ttlDays: Math.max(1, Number(document.getElementById('inv-ttl').value) || 30),
+          maxUses: Math.max(1, Number(document.getElementById('inv-max').value) || 1),
+          note: document.getElementById('inv-note').value.trim() || null,
+        };
+        const d = await api('/admins/invites', { method:'POST', body: JSON.stringify(body) });
+        const msg = document.getElementById('invMsg');
+        if (d.retcode !== 0) {
+          msg.className = 'msg err';
+          msg.textContent = d.message || '生成失败';
+          return;
+        }
+        msg.className = 'msg ok';
+        msg.innerHTML = '生成成功：<br>' + (d.data.codes || []).map(c => '<code>' + esc(c) + '</code>').join('<br>');
+        await showInvites();
+      };
+      window.revokeInvite = async function(id) {
+        if (!confirm('确认作废该邀请码？')) return;
+        const d = await api('/admins/invites/revoke', { method:'POST', body: JSON.stringify({ id }) });
+        alert(d.message || 'OK');
+        await showInvites();
+      };
       async function showAudit() {
         const d = await api('/admins/audit?limit=100');
         document.getElementById('content').innerHTML = '<h3>审计日志</h3><table style="width:100%;table-layout:fixed"><thead><tr><th style="width:20%">时间</th><th style="width:15%">动作</th><th style="width:10%">目标</th><th style="width:12%">IP</th><th style="width:43%">详情</th></tr></thead><tbody>' +
@@ -176,6 +226,7 @@ function dashboardPage() {
       window.delAdmin = async function(u) { if(!confirm('删除管理员 '+u+'?')) return; const d = await api('/admins/admins/'+encodeURIComponent(u), {method:'DELETE'}); alert(d.message||'OK'); await showAdmins(); };
       bindTab('tab-maintenance', showMaintenance);
       bindTab('tab-audit', showAudit);
+      bindTab('tab-invites', showInvites);
       bindTab('tab-admins', showAdmins);
       document.getElementById('logout').onclick = async () => { await api('/admins/auth/logout', {method:'POST', body:'{}'}); localStorage.removeItem('sdk_admin_token'); location.href='/admins/login'; };
       init();`,

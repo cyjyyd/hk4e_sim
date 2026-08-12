@@ -15,6 +15,20 @@ function checkScriptSyntax(name, html) {
   assert.doesNotThrow(() => new Function(m[1]), `${name} inline script should parse`);
 }
 
+function checkTurnstilePayloadVar(name, html) {
+  const m = String(html).match(/<script>([\s\S]*)<\/script>/);
+  assert.ok(m, `${name} page should contain an inline script`);
+  const script = m[1];
+  const vars = [...script.matchAll(/if \(turnstileInput\) (\w+)\.cf_turnstile_response/g)].map((x) => x[1]);
+  for (const variable of vars) {
+    assert.match(
+      script,
+      new RegExp(`(?:const|let|var)\\s+${variable}\\s*=`),
+      `${name} should declare turnstile payload variable ${variable}`
+    );
+  }
+}
+
 test('all admin pages inline scripts are syntactically valid', () => {
   checkScriptSyntax('admin login', loginPage(config));
   checkScriptSyntax('admin pair', pairPage(config));
@@ -29,7 +43,10 @@ test('all account center pages inline scripts are syntactically valid', () => {
 });
 
 test('registration page and default index page scripts are syntactically valid', () => {
-  checkScriptSyntax('registration', registrationPage('test-token', config));
+  const regHtml = registrationPage('test-token', config);
+  checkScriptSyntax('registration', regHtml);
+  assert.ok(regHtml.includes('id="usernameStatus"'), 'registration should show live username status');
+  assert.ok(regHtml.includes('/authentication/check-username'), 'registration should check username availability');
   const indexPath = path.join(__dirname, '..', 'index.html');
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
   checkScriptSyntax('index', indexHtml);
@@ -40,9 +57,24 @@ test('GM tool page is valid and artifact substats use dropdown selects', () => {
   const gmPath = path.join(__dirname, '..', 'gm', 'index.html');
   const gmHtml = fs.readFileSync(gmPath, 'utf8');
   checkScriptSyntax('gm', gmHtml);
-  assert.ok(gmHtml.includes('id="artifactSubProp1"'), 'artifact substat dropdown should exist');
+  assert.ok(gmHtml.includes('id="artifactSubRows"'), 'artifact substat rows container should exist');
+  assert.ok(gmHtml.includes('function addArtifactSub()'), 'artifact substat rows should be addable');
+  assert.ok(gmHtml.includes('function fuzzyScore('), 'artifact pickers should support fuzzy search');
   assert.ok(gmHtml.includes("api('/api/data/ArtifactSubAttribution.txt')"), 'artifact substat data should be loaded');
   assert.ok(!gmHtml.includes('id="artifactSubProps"'), 'comma-separated substat input should be gone');
+  assert.ok(!gmHtml.includes('id="artifactSubProp1"'), 'fixed 4-select layout should be gone');
+});
+
+test('turnstile payload variables are declared in every page script', () => {
+  const turnstile = { enabled: true, siteKey: '0x_test', secretKey: '', hostname: '' };
+  const pages = [
+    ['register', registrationPage('test-token', { ...config, turnstile })],
+    ['account login', accountLoginPage({ ...config, turnstile })],
+    ['forgot password', forgotPasswordPage({ ...config, turnstile })],
+    ['admin login', loginPage({ ...config, turnstile })],
+    ['admin pair', pairPage({ ...config, turnstile })],
+  ];
+  for (const [name, html] of pages) checkTurnstilePayloadVar(name, html);
 });
 
 test('all page titles carry the WDGenKit brand', () => {

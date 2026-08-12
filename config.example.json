@@ -87,7 +87,8 @@
     "apiTokenEnv": "SDK_ADMIN_TOKEN",
     "apiToken": "",
     "sessionTtlMs": 86400000,
-    "pairTtlMs": 900000
+    "pairTtlMs": 900000,
+    "inviteDailyLimit": 10
   },
   "lockout": {
     "threshold": 5,

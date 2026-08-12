@@ -104,8 +104,8 @@ function maintenancePage(message) {
   return `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WDGenKit · 维护中</title>
-<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-<link rel="icon" type="image/x-icon" href="/assets/favicon.ico">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=3">
+<link rel="icon" type="image/x-icon" href="/assets/favicon.ico?v=3">
 <style>${require('./web-theme').themeCss}</style></head>
 <body><div class="wrap">${maintenanceBody(message)}</div></body></html>`;
 }
@@ -135,6 +135,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
   const forgotLimiter = mkLimiter('forgot');
   const emailCodeLimiter = mkLimiter('email-code');
   const emailCodeIpLimiter = mkLimiter('email-code-ip');
+  const usernameCheckLimiter = mkLimiter('username-check');
   const loginCodeLimiter = mkLimiter('login-code');
   const loginCodeIpLimiter = mkLimiter('login-code-ip');
   const regTokens = new Map();
@@ -342,6 +343,17 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     } else {
       logger.info('[audit]', JSON.stringify(entry));
     }
+  }
+
+  async function inviteUsageToday(username) {
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    const invites = await store.listInviteCodes().catch(() => []);
+    return invites.filter(
+      (inv) =>
+        inv.createdBy === username &&
+        new Date(inv.createdAt || 0).getTime() >= start.getTime()
+    ).length;
   }
 
   function sanitizeAccount(account) {
@@ -1545,9 +1557,20 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     if (pathname === '/admins/me' && method === 'GET') {
       const admin = await requireAdmin(req, res);
       if (!admin) return;
+      const unlimited = admin.role === 'superadmin';
+      const limit = unlimited ? -1 : (config.admin && config.admin.inviteDailyLimit) || 10;
+      const usedToday = unlimited ? null : await inviteUsageToday(admin.username);
+      const remaining = unlimited ? -1 : Math.max(0, limit - usedToday);
       return sendJson(res, 200, {
         retcode: 0,
-        data: { username: admin.username, role: admin.role, bootstrap: !!admin.bootstrap },
+        data: {
+          username: admin.username,
+          role: admin.role,
+          bootstrap: !!admin.bootstrap,
+          inviteLimit: limit,
+          inviteUsedToday: usedToday,
+          inviteRemainingToday: remaining,
+        },
       });
     }
 
@@ -1752,6 +1775,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
             usedBy: inv.usedBy || [],
             expiresAt: inv.expiresAt,
             createdAt: inv.createdAt,
+            createdBy: inv.createdBy || '',
             note: inv.note || '',
           })),
         },
@@ -1770,6 +1794,17 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       const ttlDays = Math.min(365, Math.max(1, Number(body && body.ttlDays) || 30));
       const maxUses = Math.min(100, Math.max(1, Number(body && body.maxUses) || 1));
       const note = body && typeof body.note === 'string' ? body.note.slice(0, 200) : null;
+      if (admin.role !== 'superadmin') {
+        const limit = (config.admin && config.admin.inviteDailyLimit) || 10;
+        const usedToday = await inviteUsageToday(admin.username);
+        const remaining = Math.max(0, limit - usedToday);
+        if (count > remaining) {
+          return sendJson(res, 403, {
+            retcode: 1,
+            message: `今日邀请码生成次数已达上限（${limit}），剩余 ${remaining} 次`,
+          });
+        }
+      }
       const codes = await createInviteBatch({
         store,
         config,
@@ -1779,7 +1814,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
         note,
         createdBy: admin.username,
       });
-      await audit('invite_generate', { count, ttlDays, maxUses, note }, req, null);
+      await audit('invite_generate', { admin: admin.username, count, ttlDays, maxUses, note }, req, null);
       return sendJson(res, 200, { retcode: 0, data: { codes } });
     }
     if (pathname === '/admins/invites/revoke' && method === 'POST') {
@@ -1792,11 +1827,21 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
         return sendJson(res, 400, { retcode: 1, message: 'invalid request body' });
       }
       const code = body && typeof body.code === 'string' ? body.code.trim() : '';
-      if (!code) {
+      const id = body && typeof body.id === 'string' ? body.id.trim() : '';
+      if (!code && !id) {
         return sendJson(res, 400, { retcode: 1, message: '缺少邀请码' });
       }
-      await store.revokeInvite(hashToken(code));
-      await audit('invite_revoke', { code: code.slice(0, 4) + '****' }, req, null);
+      let codeHash = code ? hashToken(code) : null;
+      if (!codeHash && id) {
+        const invites = await store.listInviteCodes();
+        const invite = invites.find((inv) => String(inv.codeHash).startsWith(id));
+        if (!invite) {
+          return sendJson(res, 404, { retcode: 1, message: '邀请码不存在' });
+        }
+        codeHash = invite.codeHash;
+      }
+      await store.revokeInvite(codeHash);
+      await audit('invite_revoke', { code: (code || id).slice(0, 4) + '****' }, req, null);
       return sendJson(res, 200, { retcode: 0, message: '邀请码已作废' });
     }
 
@@ -1883,6 +1928,23 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       return sendJson(res, 200, { retcode: 0, message: 'OK' });
     }
 
+    if (pathname === '/authentication/check-username' && method === 'GET') {
+      const ip = clientIp(req);
+      const ipLimit = await rateLimit(usernameCheckLimiter, `ip:${ip}`, { count: 60, windowSeconds: 60 });
+      if (!ipLimit.allowed) {
+        return sendJson(res, 429, { retcode: 1, message: '请求过于频繁，请稍后再试' });
+      }
+      const username = String(url.searchParams.get('username') || '').trim();
+      const userMin = regCfg.usernameMinLength || 3;
+      const userMax = regCfg.usernameMaxLength || 32;
+      const userRe = new RegExp(`^[\\p{L}\\p{N}_-]{${userMin},${userMax}}$`, 'u');
+      if (!username || !userRe.test(username)) {
+        return sendJson(res, 200, { retcode: 0, data: { valid: false, available: false } });
+      }
+      const exists = await store.getAccountByName(username);
+      return sendJson(res, 200, { retcode: 0, data: { valid: true, available: !exists } });
+    }
+
     if (pathname === '/authentication/email-code' && method === 'POST') {
       const ip = clientIp(req);
       let body;
@@ -1949,6 +2011,14 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
         const invite = await validateInviteCode(inviteCode);
         if (!invite) {
           return sendJson(res, 200, genericOk);
+        }
+        if (await store.getAccountByEmail(email)) {
+          return sendJson(res, 200, genericOk);
+        }
+      } else if (purpose === 'bind_email') {
+        const other = await store.getAccountByEmail(email);
+        if (other && other.id !== session.account.id) {
+          return sendJson(res, 409, { retcode: 1, message: '该邮箱已被使用' });
         }
       }
       const existing = await store.getEmailVerification(email);

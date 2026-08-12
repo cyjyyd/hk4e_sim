@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WDGenKit GM 工具</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
-  <link rel="icon" type="image/x-icon" href="/assets/favicon.ico">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg?v=3">
+  <link rel="icon" type="image/x-icon" href="/assets/favicon.ico?v=3">
   <style>
     :root{--bg:#0b1220;--card:#141d31;--line:#2a3a5c;--gold:#d4b46a;--teal:#5bc0be;--ink:#e9e2d0;--muted:#93a1b5;--danger:#e06060}
     *{box-sizing:border-box}
@@ -28,8 +28,14 @@
     .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
     .row > div{flex:1;min-width:130px}
     .row button{white-space:nowrap}
-    .substats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-    @media(max-width:520px){.substats{grid-template-columns:1fr}}
+    .fuzzy{position:relative}
+    .fuzzy-list{position:absolute;top:100%;left:0;right:0;z-index:30;max-height:230px;overflow:auto;background:#0b1830;border:1px solid var(--line);border-radius:8px;margin-top:2px;display:none;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+    .fuzzy-list.open{display:block}
+    .fuzzy-list button{display:block;width:100%;text-align:left;background:transparent;border:0;color:var(--ink);padding:7px 10px;font-size:13px;cursor:pointer;border-radius:0}
+    .fuzzy-list button:hover,.fuzzy-list button.active{background:rgba(212,180,106,.18);color:var(--gold-soft)}
+    .substat-row{position:relative;display:flex;gap:8px}
+    .substat-row .fuzzy-input{flex:1}
+    @media(max-width:520px){.substat-row{flex-direction:column}}
     .hint{font-size:12px;color:var(--muted);margin-top:6px}
     #log{max-height:300px;overflow:auto;font-family:Consolas,monospace;font-size:12px;line-height:1.7;background:rgba(7,14,29,.7);border:1px solid var(--line);border-radius:8px;padding:10px}
     #log div{border-bottom:1px dashed rgba(255,255,255,.05);padding:2px 0}
@@ -195,23 +201,32 @@
     <div class="card">
       <h3>圣遗物</h3>
       <div class="row">
-        <div><label>圣遗物 ID</label><input id="artifactItemId" list="dlArtifact"></div>
+        <div class="fuzzy">
+          <label>圣遗物 ID</label>
+          <input id="artifactItemId" autocomplete="off" placeholder="输入名称或 ID 搜索">
+          <input type="hidden" id="artifactItemIdVal">
+          <div class="fuzzy-list"></div>
+        </div>
         <div><label>等级（1-20）</label><input id="artifactLevel" type="number" value="20"></div>
-        <div><label>主词条 ID</label><input id="artifactMainProp" type="number" value="0" list="dlMainAttr"></div>
+        <div class="fuzzy">
+          <label>主词条</label>
+          <input id="artifactMainProp" autocomplete="off" placeholder="输入名称或 ID 搜索">
+          <input type="hidden" id="artifactMainPropVal">
+          <div class="fuzzy-list"></div>
+        </div>
         <div style="flex:2">
-          <label>副词条（最多 4 条，留空表示不选）</label>
-          <div class="substats">
-            <select id="artifactSubProp1"><option value="">— 无 —</option></select>
-            <select id="artifactSubProp2"><option value="">— 无 —</option></select>
-            <select id="artifactSubProp3"><option value="">— 无 —</option></select>
-            <select id="artifactSubProp4"><option value="">— 无 —</option></select>
+          <label>副词条（可添加多条，客户端通常只显示 4 条）</label>
+          <div id="artifactSubRows"></div>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button type="button" class="ghost" onclick="addArtifactSub()">+ 添加副词条</button>
+            <button type="button" class="ghost" onclick="removeArtifactSub()">− 移除最后一条</button>
           </div>
         </div>
       </div>
       <div class="row" style="margin-top:12px">
         <button onclick="addArtifact()">添加圣遗物</button>
       </div>
-      <p class="hint">主词条 ID 可参考 ArtifactMainAttribution.txt；副词条直接在下拉列表中选择。</p>
+      <p class="hint">圣遗物/主词条/副词条均支持按名称或 ID 模糊搜索；副词条可添加多条。</p>
     </div>
   </section>
 
@@ -401,6 +416,9 @@ async function resolveApiBase() {
 }
 const TABS = [['cmd','快捷指令'],['avatar','角色'],['weapon','武器'],['item','物品'],['generate','生成'],['artifact','圣遗物'],['quest','任务'],['mail','邮件'],['template','模板'],['online','在线人数'],['favorites','收藏'],['mysql','MySQL'],['ssh','SSH'],['settings','设置'],['log','日志'],['about','关于']];
 let cfg = null;
+let artifactItemOptions = [];
+let artifactMainOptions = [];
+let artifactSubOptions = [];
 
 function log(msg, cls) {
   const box = id('log');
@@ -477,25 +495,149 @@ function loadAllData() {
   loadData('Gadget.txt', 'dlGadget');
   loadData('Quest.txt', 'dlQuest');
   loadData('Dungeon.txt', 'dlDungeon');
-  loadData('Artifact.txt', 'dlArtifact');
-  loadData('ArtifactMainAttribution.txt', 'dlMainAttr');
-  loadArtifactSubProps();
+  loadArtifactData();
 }
 
-async function loadArtifactSubProps() {
+async function loadArtifactData() {
   try {
-    const d = await api('/api/data/ArtifactSubAttribution.txt');
-    if (d.retcode === 0) {
-      const options = ['<option value="">— 无 —</option>']
-        .concat((d.data.items || []).map(x => `<option value="${x.id}">${x.id} · ${x.name}</option>`))
-        .join('');
-      for (const idName of ['artifactSubProp1', 'artifactSubProp2', 'artifactSubProp3', 'artifactSubProp4']) {
-        const el = id(idName);
-        if (el) el.innerHTML = options;
-      }
-    }
+    const [itemRes, mainRes, subRes] = await Promise.all([
+      api('/api/data/Artifact.txt'),
+      api('/api/data/ArtifactMainAttribution.txt'),
+      api('/api/data/ArtifactSubAttribution.txt'),
+    ]);
+    if (itemRes.retcode === 0) artifactItemOptions = itemRes.data.items || [];
+    if (mainRes.retcode === 0) artifactMainOptions = mainRes.data.items || [];
+    if (subRes.retcode === 0) artifactSubOptions = subRes.data.items || [];
+    initArtifactFields();
   } catch (e) {
-    // dropdowns stay with the empty option when data is unavailable
+    // artifact fields stay usable with typed IDs when data is unavailable
+  }
+}
+
+function fuzzyScore(query, text) {
+  const q = String(query || '').toLowerCase().trim();
+  const t = String(text || '').toLowerCase();
+  if (!q) return 0;
+  if (t === q) return 100000;
+  if (t.startsWith(q)) return 90000 - t.length;
+  let ti = 0;
+  let score = 0;
+  let streak = 0;
+  for (const ch of q) {
+    const idx = t.indexOf(ch, ti);
+    if (idx < 0) return -1;
+    if (idx === ti) {
+      streak += 1;
+      score += 10 + streak;
+    } else {
+      score += 5;
+      streak = 0;
+    }
+    ti = idx + 1;
+  }
+  return score - (ti - q.length);
+}
+
+function attachFuzzy(input, hidden, options) {
+  const list = input.parentElement.querySelector('.fuzzy-list');
+  if (!list) return;
+  let activeIndex = -1;
+
+  function render(query) {
+    const scored = options
+      .map(x => ({ x, score: fuzzyScore(query, `${x.id} ${x.name}`) }))
+      .filter(r => r.score >= 0)
+      .sort((a, b) => b.score - a.score || String(a.x.id).localeCompare(String(b.x.id)))
+      .slice(0, 50);
+    if (!scored.length) {
+      list.innerHTML = '<div style="padding:8px 10px;color:var(--muted);font-size:13px">无匹配结果</div>';
+      list.classList.add('open');
+      return;
+    }
+    list.innerHTML = scored
+      .map((r, i) => `<button type="button" data-index="${i}" data-id="${r.x.id}">${r.x.id} · ${r.x.name}</button>`)
+      .join('');
+    activeIndex = -1;
+    list.classList.add('open');
+  }
+
+  function choose(button) {
+    const optionId = button.getAttribute('data-id');
+    const option = options.find(o => String(o.id) === optionId);
+    if (!option) return;
+    hidden.value = option.id;
+    input.value = `${option.id} · ${option.name}`;
+    list.classList.remove('open');
+  }
+
+  input.addEventListener('focus', () => render(input.value));
+  input.addEventListener('input', () => {
+    hidden.value = '';
+    render(input.value);
+  });
+  input.addEventListener('keydown', (e) => {
+    const buttons = Array.from(list.querySelectorAll('button'));
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      activeIndex = (activeIndex + 1) % buttons.length;
+      buttons.forEach((b, i) => b.classList.toggle('active', i === activeIndex));
+      buttons[activeIndex] && buttons[activeIndex].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      activeIndex = (activeIndex - 1 + buttons.length) % buttons.length;
+      buttons.forEach((b, i) => b.classList.toggle('active', i === activeIndex));
+      buttons[activeIndex] && buttons[activeIndex].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      if (activeIndex >= 0 && buttons[activeIndex]) {
+        e.preventDefault();
+        choose(buttons[activeIndex]);
+      }
+    } else if (e.key === 'Escape') {
+      list.classList.remove('open');
+    }
+  });
+  list.addEventListener('mousedown', (e) => {
+    const button = e.target.closest('button');
+    if (button) {
+      e.preventDefault();
+      choose(button);
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!input.parentElement.contains(e.target)) list.classList.remove('open');
+  });
+}
+
+function addArtifactSubRow(options) {
+  const row = document.createElement('div');
+  row.className = 'substat-row';
+  row.innerHTML = `
+    <input class="artifact-sub-input fuzzy-input" autocomplete="off" placeholder="搜索副词条...">
+    <input type="hidden" class="artifact-sub-id">
+    <div class="fuzzy-list"></div>
+  `;
+  id('artifactSubRows').appendChild(row);
+  const input = row.querySelector('.artifact-sub-input');
+  const hidden = row.querySelector('.artifact-sub-id');
+  attachFuzzy(input, hidden, options);
+  return row;
+}
+
+function addArtifactSub() {
+  addArtifactSubRow(artifactSubOptions);
+}
+
+function removeArtifactSub() {
+  const rows = id('artifactSubRows').children;
+  if (rows.length > 0) rows[rows.length - 1].remove();
+}
+
+function initArtifactFields() {
+  if (artifactItemOptions.length) attachFuzzy(id('artifactItemId'), id('artifactItemIdVal'), artifactItemOptions);
+  if (artifactMainOptions.length) attachFuzzy(id('artifactMainProp'), id('artifactMainPropVal'), artifactMainOptions);
+  if (artifactSubOptions.length) {
+    id('artifactSubRows').innerHTML = '';
+    for (let i = 0; i < 4; i++) addArtifactSubRow(artifactSubOptions);
   }
 }
 
@@ -581,14 +723,16 @@ function runQuest() {
 }
 
 async function addArtifact() {
+  const itemValue = id('artifactItemIdVal').value || id('artifactItemId').value.trim().split(/\s+/)[0];
+  const mainValue = id('artifactMainPropVal').value || id('artifactMainProp').value.trim().split(/\s+/)[0];
   const d = await api('/api/artifact', {method:'POST', body: JSON.stringify({
     uid: targetUid(),
-    item_id: id('artifactItemId').value.trim(),
+    item_id: itemValue,
     item_count: 1,
     level: Number(id('artifactLevel').value) || 1,
-    mainPropId: Number(id('artifactMainProp').value) || 0,
-    appendPropIdList: ['artifactSubProp1','artifactSubProp2','artifactSubProp3','artifactSubProp4']
-      .map(n => id(n).value.trim())
+    mainPropId: Number(mainValue) || 0,
+    appendPropIdList: Array.from(document.querySelectorAll('.artifact-sub-id'))
+      .map(h => h.value.trim())
       .filter(Boolean)
       .map(Number)
   })});
