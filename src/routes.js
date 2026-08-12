@@ -103,7 +103,10 @@ function sendCanned(res, status, jsonString) {
 function maintenancePage(message) {
   return `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WDGenKit · 维护中</title><style>${require('./web-theme').themeCss}</style></head>
+<title>WDGenKit · 维护中</title>
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="icon" type="image/x-icon" href="/assets/favicon.ico">
+<style>${require('./web-theme').themeCss}</style></head>
 <body><div class="wrap">${maintenanceBody(message)}</div></body></html>`;
 }
 

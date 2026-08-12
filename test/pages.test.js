@@ -75,6 +75,25 @@ test('pages use the shared theme', () => {
   assert.ok(adminLogin.includes('bgimg admin'));
 });
 
+test('all pages include favicon links', () => {
+  const pages = [
+    loginPage(config),
+    pairPage(config),
+    dashboardPage(),
+    accountLoginPage(),
+    accountDashboardPage(),
+    forgotPasswordPage(),
+    resetPasswordPage('test-token'),
+    registrationPage('test-token', config),
+    fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'),
+    fs.readFileSync(path.join(__dirname, '..', 'gm', 'index.html'), 'utf8'),
+  ];
+  for (const html of pages) {
+    assert.match(html, /<link rel="icon"[^>]*\/assets\/favicon\.svg/);
+    assert.match(html, /<link rel="icon"[^>]*\/assets\/favicon\.ico/);
+  }
+});
+
 test('admin pages reference admins prefix and correct CLI command', () => {
   const pair = pairPage(config);
   const dashboard = dashboardPage();

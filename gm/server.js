@@ -65,6 +65,17 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(html);
   }
+  if (url.pathname === '/assets/favicon.svg' || url.pathname === '/assets/favicon.ico') {
+    const name = path.basename(url.pathname);
+    const file = path.join(ROOT, '..', 'assets', name);
+    if (fs.existsSync(file)) {
+      res.writeHead(200, {
+        'Content-Type': name.endsWith('.svg') ? 'image/svg+xml' : 'image/x-icon',
+        'Cache-Control': 'public, max-age=86400',
+      });
+      return res.end(fs.readFileSync(file));
+    }
+  }
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end('not found');
 });

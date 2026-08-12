@@ -244,6 +244,10 @@ test('assets route serves background images and blocks traversal', async () => {
   assert.equal(img.status, 200);
   assert.equal(img.headers['Content-Type'], 'image/jpeg');
   assert.ok(img.body.length > 0);
+  const favicon = await callHandler(handler, { method: 'GET', path: '/assets/favicon.svg' });
+  assert.equal(favicon.status, 200);
+  assert.equal(favicon.headers['Content-Type'], 'image/svg+xml');
+  assert.ok(favicon.body.length > 0);
   const missing = await callHandler(handler, { method: 'GET', path: '/assets/nope.jpg' });
   assert.equal(missing.status, 404);
   const traversal = await callHandler(handler, { method: 'GET', path: '/assets/%2e%2e/config.json' });
