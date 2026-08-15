@@ -12,10 +12,18 @@ function isHashed(stored) {
   return typeof stored === 'string' && stored.startsWith(PREFIX);
 }
 
-function verifyToken(token, stored) {
-  if (!token || !stored) return false;
-  if (isHashed(stored)) return hashToken(token) === stored;
-  return stored === token; // legacy plaintext compatibility
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const ba = Buffer.from(a, 'utf8');
+  const bb = Buffer.from(b, 'utf8');
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
 }
 
-module.exports = { hashToken, isHashed, verifyToken, PREFIX };
+function verifyToken(token, stored) {
+  if (!token || !stored) return false;
+  if (isHashed(stored)) return safeEqual(hashToken(String(token)), stored);
+  return safeEqual(String(token), stored); // legacy plaintext compatibility
+}
+
+module.exports = { hashToken, isHashed, safeEqual, verifyToken, PREFIX };

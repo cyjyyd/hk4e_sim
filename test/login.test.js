@@ -88,10 +88,13 @@ class FakeGameDb {
   async reservePlayerUid(uid) {
     this.reservations.push(uid);
     this.taken.add(uid);
+    this.taken.add(String(uid));
   }
 
   async deleteReservation(uid) {
     this.taken.delete(uid);
+    this.taken.delete(String(uid));
+    this.taken.delete(Number(uid));
   }
 
   async syncBan(arg) {
@@ -856,4 +859,94 @@ test('admin GM page and API proxy require admin auth', async () => {
 
   const noAuth = await callHandler(handler, { method: 'GET', path: '/admins/gm/api/config' });
   assert.equal(noAuth.status, 401);
+});
+
+test('banned account is rejected by verify/combo and deleting it syncs game unban', async () => {
+  const adminConfig = {
+    ...config,
+    admin: { ...(config.admin || {}), apiToken: 'test-admin-token' },
+  };
+  const { handler, store, gameDb } = await setup(adminConfig);
+  const reg = await register(handler, 'verifybanuser', 'password123');
+  assert.equal(reg.body.retcode, 0);
+  const uid = reg.body.data.uid;
+
+  const login = await callHandler(handler, {
+    method: 'POST',
+    path: '/hk4e_global/mdk/shield/api/login',
+    body: { account: 'verifybanuser', password: 'password123', is_crypto: false },
+  });
+  assert.equal(login.body.retcode, 0);
+  const token = login.body.data.account.token;
+
+  const ban = await callHandler(handler, {
+    method: 'POST',
+    path: `/admins/accounts/${uid}/ban`,
+    headers: { 'x-admin-token': 'test-admin-token' },
+    body: { reason: 'verify ban test', durationMs: 60000 },
+  });
+  assert.equal(ban.body.retcode, 0);
+
+  const verify = await callHandler(handler, {
+    method: 'POST',
+    path: '/hk4e_global/mdk/shield/api/verify',
+    body: { uid, token },
+  });
+  assert.equal(verify.body.retcode, -201);
+  assert.match(verify.body.message, /封禁/);
+
+  const combo = await callHandler(handler, {
+    method: 'POST',
+    path: '/hk4e_global/combo/granter/login/v2/login',
+    body: {
+      app_id: 4,
+      channel_id: 1,
+      data: JSON.stringify({ uid, token, guest: false }),
+    },
+  });
+  assert.equal(combo.body.retcode, -201);
+  assert.match(combo.body.message, /封禁/);
+
+  const del = await callHandler(handler, {
+    method: 'DELETE',
+    path: `/admins/accounts/${uid}`,
+    headers: { 'x-admin-token': 'test-admin-token' },
+  });
+  assert.equal(del.body.retcode, 0);
+  assert.equal(await store.getAccountById(uid), null);
+  assert.equal(gameDb.syncUnbanCalls.length, 1);
+  assert.equal(gameDb.taken.has(Number(uid)), false);
+});
+
+test('verify and combo accept numeric uid fields from legacy clients', async () => {
+  const { handler } = await setup();
+  const reg = await register(handler, 'numericuiduser', 'password123');
+  assert.equal(reg.body.retcode, 0);
+  const uid = reg.body.data.uid;
+
+  const login = await callHandler(handler, {
+    method: 'POST',
+    path: '/hk4e_global/mdk/shield/api/login',
+    body: { account: 'numericuiduser', password: 'password123', is_crypto: false },
+  });
+  assert.equal(login.body.retcode, 0);
+  const token = login.body.data.account.token;
+
+  const verify = await callHandler(handler, {
+    method: 'POST',
+    path: '/hk4e_global/mdk/shield/api/verify',
+    body: { uid: Number(uid), token },
+  });
+  assert.equal(verify.body.retcode, 0, JSON.stringify(verify.body));
+
+  const combo = await callHandler(handler, {
+    method: 'POST',
+    path: '/hk4e_global/combo/granter/login/v2/login',
+    body: {
+      app_id: 4,
+      channel_id: 1,
+      data: JSON.stringify({ uid: Number(uid), token, guest: false }),
+    },
+  });
+  assert.equal(combo.body.retcode, 0, JSON.stringify(combo.body));
 });

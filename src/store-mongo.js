@@ -19,6 +19,7 @@ class MongoDBStore {
     this.accounts = db.collection(this.collectionName);
     await this.accounts.createIndex({ username: 1 }, { unique: true });
     await this.normalizeTokens();
+    await this.normalizeSessions();
   }
 
   docToAccount(doc) {
@@ -32,11 +33,15 @@ class MongoDBStore {
       sessionKey: doc.sessionKey || null,
       permissions: Array.isArray(doc.permissions) ? doc.permissions : [],
       reservedPlayerId: doc.reservedPlayerId || 0,
+      locale: doc.locale || '',
       failedLoginCount: doc.failedLoginCount || 0,
       lockUntil: doc.lockUntil || 0,
       lockLevel: doc.lockLevel || 0,
       banUntil: doc.banUntil || 0,
       banReason: doc.banReason || null,
+      banStartTime: doc.banStartTime || 0,
+      banEndTime: doc.banEndTime || doc.banUntil || 0,
+      isBanned: !!(doc.isBanned || (doc.banUntil && doc.banUntil > Date.now())),
       cheatCount: doc.cheatCount || 0,
       boundDevices: Array.isArray(doc.boundDevices) ? doc.boundDevices : [],
       sessionKeyExpiresAt: doc.sessionKeyExpiresAt || 0,
@@ -98,8 +103,21 @@ class MongoDBStore {
   }
 
   async updateAccount(account) {
-    const { id, ...rest } = account;
-    await this.accounts.replaceOne({ _id: String(id) }, { ...rest, _id: String(id) });
+    const { id } = account;
+    const fields = [
+      'username', 'passwordHash', 'email', 'token', 'sessionKey', 'permissions',
+      'reservedPlayerId', 'locale', 'failedLoginCount', 'lockUntil', 'lockLevel',
+      'banUntil', 'banReason', 'banStartTime', 'banEndTime', 'cheatCount',
+      'boundDevices', 'sessionKeyExpiresAt', 'createdAt',
+    ];
+    const set = {};
+    for (const field of fields) {
+      if (account[field] !== undefined) set[field] = account[field];
+    }
+    set.isBanned = !!(account.isBanned || (account.banUntil && account.banUntil > Date.now()));
+    if (Object.keys(set).length > 0) {
+      await this.accounts.updateOne({ _id: String(id) }, { $set: set });
+    }
   }
 
   async removeAccount(id) {
@@ -155,10 +173,16 @@ class MongoDBStore {
 
   async markInviteUsed(codeHash, uid) {
     const col = this.client.db(this.database).collection('invite_codes');
+    const now = Date.now();
     const doc = await col.findOne({ _id: String(codeHash) });
-    if (!doc || doc.status !== 'unused') return false;
+    if (!doc || doc.status !== 'unused' || Number(doc.expiresAt) <= now) return false;
     const res = await col.findOneAndUpdate(
-      { _id: String(codeHash), status: 'unused', usedCount: { $lt: doc.maxUses } },
+      {
+        _id: String(codeHash),
+        status: 'unused',
+        usedCount: { $lt: Number(doc.maxUses) || 1 },
+        expiresAt: { $gt: now },
+      },
       { $inc: { usedCount: 1 }, $push: { usedBy: String(uid) } },
       { returnDocument: 'after' }
     );
@@ -276,6 +300,34 @@ class MongoDBStore {
     }
   }
 
+  async normalizeSessions() {
+    const db = this.client.db(this.database);
+    for (const name of ['admin_sessions', 'web_sessions']) {
+      const col = db.collection(name);
+      const docs = await col.find({ _id: { $not: /^sha256\$/ } }).toArray();
+      for (const doc of docs) {
+        // Prefer a plaintext `token` field, but always fall back to the
+        // document id so mixed legacy shapes are migrated too.
+        const raw =
+          doc.token && !isHashed(doc.token)
+            ? doc.token
+            : String(doc._id);
+        if (!raw || isHashed(raw)) continue;
+        const { _id: oldId, ...rest } = doc;
+        const hashed = hashToken(raw);
+        // Upsert keeps the migration idempotent: if a previous run crashed
+        // between insert and delete, the hashed document already exists and
+        // a plain insertOne would fail with E11000 on the next startup.
+        await col.replaceOne(
+          { _id: hashed },
+          { ...rest, _id: hashed, token: hashed },
+          { upsert: true }
+        );
+        await col.deleteOne({ _id: oldId });
+      }
+    }
+  }
+
   async addAudit(entry) {
     const db = this.client.db(this.database);
     await db.collection('audit_logs').insertOne({ ...entry, at: new Date() });
@@ -352,7 +404,8 @@ class MongoDBStore {
 
   async createAdminSession({ token, adminUsername, expiresAt }) {
     await this.client.db(this.database).collection('admin_sessions').insertOne({
-      _id: token,
+      _id: hashToken(token),
+      token: hashToken(token),
       adminUsername,
       expiresAt,
       createdAt: new Date().toISOString(),
@@ -361,22 +414,24 @@ class MongoDBStore {
 
   async getAdminSession(token) {
     const col = this.client.db(this.database).collection('admin_sessions');
-    const doc = await col.findOne({ _id: token });
+    const hashed = hashToken(token);
+    const doc = await col.findOne({ _id: hashed });
     if (!doc) return null;
     if (doc.expiresAt <= Date.now()) {
-      await col.deleteOne({ _id: token });
+      await col.deleteOne({ _id: hashed });
       return null;
     }
     return doc;
   }
 
   async deleteAdminSession(token) {
-    await this.client.db(this.database).collection('admin_sessions').deleteOne({ _id: token });
+    await this.client.db(this.database).collection('admin_sessions').deleteOne({ _id: hashToken(token) });
   }
 
   async createWebSession({ token, uid, expiresAt }) {
     await this.client.db(this.database).collection('web_sessions').insertOne({
-      _id: token,
+      _id: hashToken(token),
+      token: hashToken(token),
       uid: String(uid),
       expiresAt,
       createdAt: new Date().toISOString(),
@@ -385,17 +440,18 @@ class MongoDBStore {
 
   async getWebSession(token) {
     const col = this.client.db(this.database).collection('web_sessions');
-    const doc = await col.findOne({ _id: token });
+    const hashed = hashToken(token);
+    const doc = await col.findOne({ _id: hashed });
     if (!doc) return null;
     if (doc.expiresAt <= Date.now()) {
-      await col.deleteOne({ _id: token });
+      await col.deleteOne({ _id: hashed });
       return null;
     }
     return doc;
   }
 
   async deleteWebSession(token) {
-    await this.client.db(this.database).collection('web_sessions').deleteOne({ _id: token });
+    await this.client.db(this.database).collection('web_sessions').deleteOne({ _id: hashToken(token) });
   }
 
   async createPasswordReset({ tokenHash, uid, expiresAt }) {

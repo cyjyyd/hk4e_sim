@@ -117,9 +117,21 @@ test('MySQL store supports full account/admin/session/audit flows', async (t) =>
       expiresAt: Date.now() + 60000,
     });
     assert.equal((await store.getAdminSession('admin-token')).adminUsername, adminName);
+    const [adminSessionRows] = await store.pool.query(
+      'SELECT token FROM sdk_admin_sessions WHERE admin_username = ?',
+      [adminName]
+    );
+    assert.match(adminSessionRows[0].token, /^sha256\$/);
+    assert.equal(adminSessionRows[0].token, hashToken('admin-token'));
 
     await store.createWebSession({ token: 'web-token', uid, expiresAt: Date.now() + 60000 });
     assert.equal((await store.getWebSession('web-token')).uid, String(uid));
+    const [webSessionRows] = await store.pool.query(
+      'SELECT token FROM sdk_web_sessions WHERE uid = ?',
+      [String(uid)]
+    );
+    assert.match(webSessionRows[0].token, /^sha256\$/);
+    assert.equal(webSessionRows[0].token, hashToken('web-token'));
 
     await store.createPasswordReset({
       tokenHash: hashToken('reset'),
@@ -141,13 +153,72 @@ test('MySQL store supports full account/admin/session/audit flows', async (t) =>
       await store.pool.query('DELETE FROM sdk_accounts WHERE id = ?', [uid]);
       await store.pool.query('DELETE FROM sdk_admins WHERE username = ?', [adminName]);
       await store.pool.query('DELETE FROM sdk_admin_pending WHERE username = ?', [pendingName]);
-      await store.pool.query('DELETE FROM sdk_admin_sessions WHERE token = ?', ['admin-token']);
-      await store.pool.query('DELETE FROM sdk_web_sessions WHERE token = ?', ['web-token']);
+      await store.pool.query('DELETE FROM sdk_admin_sessions WHERE token IN (?, ?)', [
+        'admin-token',
+        hashToken('admin-token'),
+      ]);
+      await store.pool.query('DELETE FROM sdk_web_sessions WHERE token IN (?, ?)', [
+        'web-token',
+        hashToken('web-token'),
+      ]);
       await store.pool.query('DELETE FROM sdk_password_resets WHERE token_hash = ?', [hashToken('reset')]);
       await store.pool.query('DELETE FROM sdk_audit_logs WHERE action = ?', ['mysql_test']);
       await store.pool.query('DELETE FROM sdk_settings WHERE `key` = ?', ['mysql_test']);
       await store.pool.query('DELETE FROM sdk_invite_codes WHERE code_hash = ?', [hashToken('invite123')]);
       await store.pool.query('DELETE FROM sdk_email_verifications WHERE email = ?', [email]);
+      await store.close();
+    } catch (e) {
+      // Best-effort cleanup; do not hide the original assertion failure.
+    }
+  }
+});
+
+test('MySQL store migrates plaintext session rows to hashes', async (t) => {
+  const store = await tryInit();
+  if (!store) {
+    t.skip('MySQL store is not available (config.mysql missing or unreachable)');
+    return;
+  }
+
+  const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const adminName = `mysql_plain_admin_${suffix}`;
+  const plainToken = `mysql-plain-admin-${suffix}`;
+  const uid = String(Number('900000000') + (Date.now() % 1000000));
+  try {
+    await store.pool.query(
+      'INSERT INTO sdk_admin_sessions (token, admin_username, expires_at, created_at) VALUES (?, ?, ?, NOW())',
+      [plainToken, adminName, Date.now() + 60000]
+    );
+    await store.pool.query(
+      'INSERT INTO sdk_web_sessions (token, uid, expires_at, created_at) VALUES (?, ?, ?, NOW())',
+      [plainToken, uid, Date.now() + 60000]
+    );
+    await store.normalizeSessions();
+
+    const [adminRows] = await store.pool.query(
+      'SELECT token FROM sdk_admin_sessions WHERE admin_username = ?',
+      [adminName]
+    );
+    assert.equal(adminRows.length, 1);
+    assert.equal(adminRows[0].token, hashToken(plainToken));
+    assert.equal((await store.getAdminSession(plainToken)).adminUsername, adminName);
+
+    const [webRows] = await store.pool.query(
+      'SELECT token FROM sdk_web_sessions WHERE uid = ? AND token = ?',
+      [uid, hashToken(plainToken)]
+    );
+    assert.equal(webRows.length, 1);
+    assert.equal((await store.getWebSession(plainToken)).uid, uid);
+  } finally {
+    try {
+      await store.pool.query('DELETE FROM sdk_admin_sessions WHERE token IN (?, ?)', [
+        plainToken,
+        hashToken(plainToken),
+      ]);
+      await store.pool.query('DELETE FROM sdk_web_sessions WHERE token IN (?, ?)', [
+        plainToken,
+        hashToken(plainToken),
+      ]);
       await store.close();
     } catch (e) {
       // Best-effort cleanup; do not hide the original assertion failure.

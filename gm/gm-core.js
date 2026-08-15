@@ -27,10 +27,19 @@ const DEFAULT_SSH = {
   serverPath: '/srv/hk4e',
 };
 
-function readBody(req) {
+function readBody(req, maxBytes = 65536) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > maxBytes) {
+        reject(new Error('request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
       try {

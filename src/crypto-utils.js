@@ -34,6 +34,7 @@ function xorBytes(data, key) {
 
 function decryptPassword(password, isCrypto, signingKeyDer) {
   if (!isCrypto) return password;
+  if (typeof password !== 'string' || password.length === 0) return '';
   try {
     const key = crypto.createPrivateKey({
       key: signingKeyDer,

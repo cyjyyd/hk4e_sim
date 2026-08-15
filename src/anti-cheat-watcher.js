@@ -12,6 +12,12 @@ class AntiCheatWatcher {
     this.log = log;
     this.timer = null;
     this.offsets = new Map();
+    const maxChunk = Number(this.config.maxChunkBytes);
+    const maxChunkFloor =
+      Number.isFinite(maxChunk) && maxChunk > 0 ? Math.floor(maxChunk) : 0;
+    this.maxChunkBytes = maxChunkFloor >= 1 ? maxChunkFloor : 16 * 1024 * 1024;
+    const pollMs = Number(this.config.pollIntervalMs);
+    this.pollIntervalMs = Number.isFinite(pollMs) && pollMs >= 1000 ? Math.floor(pollMs) : 30000;
   }
 
   resolvePath(p) {
@@ -28,9 +34,9 @@ class AntiCheatWatcher {
     }
     this.timer = setInterval(() => this.poll().catch((e) => {
       this.log.error('[anticheat] poll error:', e.message);
-    }), this.config.pollIntervalMs || 30000);
+    }), this.pollIntervalMs);
     if (this.timer.unref) this.timer.unref();
-    this.log.log(`[anticheat] watcher started (poll=${this.config.pollIntervalMs || 30000}ms)`);
+    this.log.log(`[anticheat] watcher started (poll=${this.pollIntervalMs}ms)`);
   }
 
   stop() {
@@ -44,12 +50,20 @@ class AntiCheatWatcher {
       if (!file || !fs.existsSync(file)) continue;
       const stat = fs.statSync(file);
       const last = this.offsets.get(key) || 0;
-      const start = stat.size < last ? 0 : last;
+      let start = stat.size < last ? 0 : last;
       if (start >= stat.size) continue;
+      let length = stat.size - start;
+      if (length > this.maxChunkBytes) {
+        // Huge append (log rotation backfill, debug burst): keep memory bounded
+        // and only examine the newest tail.
+        this.log.warn(`[anticheat] ${file} grew by ${length} bytes; skipping older tail (cap ${this.maxChunkBytes})`);
+        start = stat.size - this.maxChunkBytes;
+        length = this.maxChunkBytes;
+      }
       const fd = fs.openSync(file, 'r');
-      const buf = Buffer.alloc(stat.size - start);
+      const buf = Buffer.alloc(length);
       try {
-        fs.readSync(fd, buf, 0, buf.length, start);
+        fs.readSync(fd, buf, 0, length, start);
       } finally {
         fs.closeSync(fd);
       }

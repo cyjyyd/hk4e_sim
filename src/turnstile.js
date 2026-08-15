@@ -19,8 +19,12 @@ async function verifyTurnstile(response, ip, config) {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
+      signal: AbortSignal.timeout(5000),
     });
     const data = await r.json();
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, skipped: false, errorCodes: ['invalid-response'] };
+    }
     const ok = !!data.success;
     logger.debug(
       `[turnstile] siteverify host=${tc.hostname || ''} ip=${ip || ''} ok=${ok} codes=${JSON.stringify(data['error-codes'] || [])}`

@@ -12,7 +12,7 @@ const { hashPassword, verifyPassword } = require('./password');
 const { allocateUid } = require('./uid');
 const { RateLimiter } = require('./rate-limit');
 const { RedisRateLimiter } = require('./redis-rate-limit');
-const { hashToken, verifyToken } = require('./token-utils');
+const { hashToken, verifyToken, safeEqual } = require('./token-utils');
 const { verifyTurnstile } = require('./turnstile');
 const { loginPage, pairPage, dashboardPage } = require('./admin-pages');
 const { accountLoginPage, accountDashboardPage, forgotPasswordPage, resetPasswordPage } = require('./account-pages');
@@ -34,6 +34,46 @@ const MESSAGES = {
   serverFull: '服务器人数已满',
 };
 
+function asString(value) {
+  return typeof value === 'string' ? value : '';
+}
+
+// Login protocol fields are strings in every observed client, but a few old
+// integrations sent numeric UIDs. Normalize those instead of dropping them.
+function asUidString(value) {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value === 'bigint') return value.toString();
+  return '';
+}
+
+function passwordMatches(password, stored) {
+  try {
+    return verifyPassword(password || '', stored);
+  } catch (e) {
+    console.error('[sdk] password verify error:', e.message);
+    return false;
+  }
+}
+
+function normalizePublicHost(host) {
+  if (!host) return '';
+  return String(host).replace(/^https?:\/\//i, '').split(/[/?#]/)[0].trim().slice(0, 253);
+}
+
+function clampInt(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(n)));
+}
+
+function timingSafeEqualStr(a, b) {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
 function clientIp(req) {
   const remote = (req.socket && req.socket.remoteAddress) || '';
   const isLoopback =
@@ -41,13 +81,13 @@ function clientIp(req) {
     remote === '::ffff:127.0.0.1' ||
     remote === '127.0.0.1' ||
     remote === '::';
-  if (!isLoopback) return remote || 'unknown';
+  if (!isLoopback) return String(remote).slice(0, 64) || 'unknown';
   const forwarded = req.headers && req.headers['x-forwarded-for'];
-  if (forwarded) return String(forwarded).split(',')[0].trim();
+  if (forwarded) return String(forwarded).split(',')[0].trim().slice(0, 64);
   if (req.headers && req.headers['cf-connecting-ip']) {
-    return String(req.headers['cf-connecting-ip']).trim();
+    return String(req.headers['cf-connecting-ip']).trim().slice(0, 64);
   }
-  return remote || 'unknown';
+  return String(remote).slice(0, 64) || 'unknown';
 }
 
 function readBody(req, maxBytes = 65536) {
@@ -121,10 +161,15 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     (config.admin && config.admin.apiToken) ||
     '';
   const useRedis = !!(config.redis && config.redis.enabled && redis);
-  const mkLimiter = (name) =>
-    useRedis
-      ? new RedisRateLimiter(redis, `${config.redis.keyPrefix || 'sdk'}:rl:${name}`)
-      : new RateLimiter();
+  const memoryLimiters = [];
+  const mkLimiter = (name) => {
+    if (useRedis) {
+      return new RedisRateLimiter(redis, `${config.redis.keyPrefix || 'sdk'}:rl:${name}`);
+    }
+    const limiter = new RateLimiter();
+    memoryLimiters.push(limiter);
+    return limiter;
+  };
   const registrationLimiter = mkLimiter('register');
   const globalRegistrationLimiter = mkLimiter('register-global');
   const loginIpLimiter = mkLimiter('login-ip');
@@ -139,6 +184,12 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
   const loginCodeLimiter = mkLimiter('login-code');
   const loginCodeIpLimiter = mkLimiter('login-code-ip');
   const regTokens = new Map();
+  if (memoryLimiters.length > 0) {
+    const cleanupTimer = setInterval(() => {
+      for (const limiter of memoryLimiters) limiter.cleanup();
+    }, 10 * 60 * 1000);
+    if (cleanupTimer.unref) cleanupTimer.unref();
+  }
   const cfAccess = createCfAccessVerifier(config);
   const gmHandler = createGmApiHandler({
     dataDir: path.join(resolve('.'), 'gm', 'data'),
@@ -225,9 +276,16 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
   }
 
   async function validateInviteCode(code) {
-    if (!code) return null;
+    if (!code || typeof code !== 'string') return null;
     const invite = await store.getInviteByCodeHash(hashToken(code));
-    if (!invite || invite.status !== 'unused' || invite.expiresAt <= Date.now()) return null;
+    if (
+      !invite ||
+      invite.status !== 'unused' ||
+      invite.expiresAt <= Date.now() ||
+      (Number(invite.usedCount) || 0) >= (Number(invite.maxUses) || 1)
+    ) {
+      return null;
+    }
     return invite;
   }
 
@@ -241,7 +299,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       await store.deleteEmailVerification(email).catch(() => {});
       return { ok: false, reason: 'too_many' };
     }
-    if (ver.codeHash !== hashToken(code)) {
+    if (!safeEqual(ver.codeHash, hashToken(code))) {
       await store.updateEmailVerification(email, { attempts: (ver.attempts || 0) + 1 });
       return { ok: false, reason: 'mismatch' };
     }
@@ -280,7 +338,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     if (!adminToken) return false;
     const auth = req.headers && (req.headers['x-admin-token'] || req.headers.authorization || '');
     const token = String(auth).replace(/^Bearer\s+/i, '').trim();
-    return token === adminToken;
+    return timingSafeEqualStr(token, adminToken);
   }
 
   async function getAdminFromRequest(req) {
@@ -425,17 +483,18 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
 
   async function generateLoginCode(account) {
     const lcCfg = (config.web && config.web.loginCode) || {};
-    const length = lcCfg.length || 10;
+    const length = clampInt(lcCfg.length, 8, 64, 10);
     let code = '';
     for (let i = 0; i < length; i += 1) {
       code += LOGIN_CODE_ALPHABET[crypto.randomInt(LOGIN_CODE_ALPHABET.length)];
     }
+    const ttlMs = clampInt(lcCfg.ttlMs, 60000, 3600000, 300000);
     await store.upsertLoginCode(account.username, {
       codeHash: hashToken(code),
-      expiresAt: Date.now() + (lcCfg.ttlMs || 300000),
+      expiresAt: Date.now() + ttlMs,
       uid: account.id,
     });
-    return code;
+    return { code, ttlMs };
   }
 
   function applyDeviceBinding(account, req, body) {
@@ -480,8 +539,8 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     if (!ipLimit.allowed) {
       return sendJson(res, 200, loginFailure('尝试过于频繁，请稍后再试'));
     }
-    const username = body && body.account;
-    const password = body && body.password;
+    const username = asString(body && body.account);
+    const password = asString(body && body.password);
     const isCrypto = !!(body && body.is_crypto);
     if (!username || !password) {
       return sendJson(res, 200, loginFailure(MESSAGES.passwordError));
@@ -587,11 +646,14 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
   }
 
   async function handleVerify(req, res, body) {
-    const uid = body && body.uid;
-    const token = body && body.token;
+    const uid = asUidString(body && body.uid);
+    const token = asString(body && body.token);
     const account = uid ? await store.getAccountById(uid) : null;
     if (!account || !verifyToken(token, account.sessionKey)) {
       return sendJson(res, 200, loginFailure(MESSAGES.accountCache));
+    }
+    if (account.banUntil && account.banUntil > Date.now()) {
+      return sendJson(res, 200, loginFailure(`账号已被封禁（${account.banReason || '违规'}）`));
     }
     if (account.sessionKeyExpiresAt && account.sessionKeyExpiresAt <= Date.now()) {
       account.sessionKey = null;
@@ -614,16 +676,20 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     let loginData = null;
     if (body && typeof body.data === 'string') {
       try {
-        loginData = JSON.parse(body.data);
+        const parsed = JSON.parse(body.data);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) loginData = parsed;
       } catch (e) {
         loginData = null;
       }
     }
-    const uid = loginData && loginData.uid;
-    const token = loginData && loginData.token;
+    const uid = loginData ? asUidString(loginData.uid) : '';
+    const token = loginData ? asString(loginData.token) : '';
     const account = uid ? await store.getAccountById(uid) : null;
     if (!account || !verifyToken(token, account.sessionKey)) {
       return sendJson(res, 200, comboFailure(MESSAGES.sessionKey));
+    }
+    if (account.banUntil && account.banUntil > Date.now()) {
+      return sendJson(res, 200, comboFailure(`账号已被封禁（${account.banReason || '违规'}）`));
     }
     if (account.sessionKeyExpiresAt && account.sessionKeyExpiresAt <= Date.now()) {
       account.sessionKey = null;
@@ -685,7 +751,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
         return sendJson(res, 200, { retcode: 1, message: '人机验证未通过，请重试' });
       }
     }
-    if (regCfg.requireToken !== false && !(await consumeRegToken(body && body.token, ip))) {
+    if (regCfg.requireToken !== false && !(await consumeRegToken(asString(body && body.token), ip))) {
       return sendJson(res, 200, { retcode: 1, message: '页面已过期，请刷新后重试' });
     }
 
@@ -769,8 +835,32 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     logger.info(`[register] created account ${username} (uid=${account.id})`);
     await audit('register', { username }, req, account.id);
     if (invite) {
-      const used = await store.markInviteUsed(invite.codeHash, account.id);
-      await audit('invite_used', { invite: invite.codeHash.slice(0, 12), ok: used }, req, account.id);
+      let used = false;
+      let consumeError = false;
+      try {
+        used = await store.markInviteUsed(invite.codeHash, account.id);
+      } catch (e) {
+        consumeError = true;
+        logger.error(`[register] invite consumption failed for uid=${account.id}:`, e.message);
+      }
+      if (consumeError) {
+        // A thrown error may mean the invite was consumed but the result was
+        // lost. Roll back to guarantee invite mode never creates a free
+        // account, and tell the player to retry.
+        await store.removeAccount(account.id).catch(() => {});
+        await gameDb.deleteReservation(uid).catch(() => {});
+        await audit('invite_consume_error', { invite: String(invite.codeHash).slice(0, 12) }, req, account.id);
+        return sendJson(res, 200, { retcode: 1, message: '邀请码核销失败，请稍后重试' });
+      }
+      if (!used) {
+        // Lost the invite race: roll the account back instead of letting an
+        // exhausted/reused invite create a free account.
+        await store.removeAccount(account.id).catch(() => {});
+        await gameDb.deleteReservation(uid).catch(() => {});
+        await audit('invite_race_rejected', { invite: String(invite.codeHash).slice(0, 12) }, req, account.id);
+        return sendJson(res, 200, { retcode: 1, message: '邀请码无效或已被使用' });
+      }
+      await audit('invite_used', { invite: String(invite.codeHash).slice(0, 12), ok: true }, req, account.id);
     }
     if (requireEmail) {
       await store.deleteEmailVerification(email).catch(() => {});
@@ -785,8 +875,8 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     if (!ipLimit.allowed) {
       return sendJson(res, 200, { retcode: 1, message: '尝试过于频繁，请稍后再试' });
     }
-    const username = body && body.username;
-    const password = body && body.password;
+    const username = asString(body && body.username);
+    const password = asString(body && body.password);
     const account = username ? await store.getAccountByName(username) : null;
     if (!account || !account.passwordHash) {
       return sendJson(res, 200, { retcode: 1, message: MESSAGES.usernameError });
@@ -842,9 +932,9 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     if (!ipLimit.allowed) {
       return sendJson(res, 200, { retcode: 1, message: '操作过于频繁，请稍后再试' });
     }
-    const username = body && body.username;
-    const oldPassword = body && body.oldPassword;
-    const newPassword = body && body.newPassword;
+    const username = asString(body && body.username);
+    const oldPassword = asString(body && body.oldPassword);
+    const newPassword = asString(body && body.newPassword);
     const account = username ? await store.getAccountByName(username) : null;
     if (!account) {
       return sendJson(res, 200, { retcode: 1, message: MESSAGES.usernameError });
@@ -929,7 +1019,8 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
   }
 
   return async function handler(req, res) {
-    const url = new URL(req.url, 'http://localhost');
+    try {
+      const url = new URL(req.url, 'http://localhost');
     const pathname = url.pathname;
     const method = req.method.toUpperCase();
     const routeKey = `${method} ${pathname}`;
@@ -1072,8 +1163,8 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
           return sendJson(res, 400, { retcode: 1, message: '人机验证未通过，请重试' });
         }
       }
-      const username = body && body.username;
-      const password = body && body.password;
+      const username = asString(body && body.username);
+      const password = asString(body && body.password);
       const accountLimit = await rateLimit(loginAccountLimiter, `web-account:${username}`, loginCfg.perAccount);
       if (!accountLimit.allowed) {
         return sendJson(res, 429, { retcode: 1, message: '该账号尝试过于频繁，请稍后再试' });
@@ -1093,7 +1184,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
         account.lockLevel = 0;
         account.failedLoginCount = 0;
       }
-      if (!verifyPassword(password || '', account.passwordHash)) {
+      if (!passwordMatches(password, account.passwordHash)) {
         account.failedLoginCount = (account.failedLoginCount || 0) + 1;
         const threshold = (config.lockout && config.lockout.threshold) || 5;
         if (account.failedLoginCount >= threshold) {
@@ -1159,10 +1250,10 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       }
       if (!(await checkTurnstileOrRespond(req, res, body, clientIp(req)))) return;
       const account = session.account;
-      const oldPassword = body && body.oldPassword;
-      const newPassword = body && body.newPassword;
+      const oldPassword = asString(body && body.oldPassword);
+      const newPassword = asString(body && body.newPassword);
       const emailCode = body && typeof body.emailCode === 'string' ? body.emailCode.trim() : '';
-      if (!verifyPassword(oldPassword || '', account.passwordHash)) {
+      if (!passwordMatches(oldPassword, account.passwordHash)) {
         return sendJson(res, 401, { retcode: 1, message: MESSAGES.passwordError });
       }
       if (
@@ -1204,7 +1295,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       const account = session.account;
       const email = body && typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
       const emailCode = body && typeof body.emailCode === 'string' ? body.emailCode.trim() : '';
-      if (!verifyPassword((body && body.password) || '', account.passwordHash)) {
+      if (!passwordMatches(asString(body && body.password), account.passwordHash)) {
         return sendJson(res, 401, { retcode: 1, message: MESSAGES.passwordError });
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -1236,7 +1327,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       }
       if (!(await checkTurnstileOrRespond(req, res, body, clientIp(req)))) return;
       const account = session.account;
-      if (!verifyPassword((body && body.password) || '', account.passwordHash)) {
+      if (!passwordMatches(asString(body && body.password), account.passwordHash)) {
         return sendJson(res, 401, { retcode: 1, message: MESSAGES.passwordError });
       }
       const emailCode = body && typeof body.emailCode === 'string' ? body.emailCode.trim() : '';
@@ -1247,10 +1338,11 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       if (!codeCheck.ok) {
         return sendJson(res, 400, { retcode: 1, message: '邮箱验证码错误或已过期' });
       }
-      account.boundDevices = (account.boundDevices || []).filter((d) => d.id !== (body && body.deviceId));
+      const deviceId = asString(body && body.deviceId).slice(0, 128);
+      account.boundDevices = (account.boundDevices || []).filter((d) => d.id !== deviceId);
       await store.updateAccount(account);
       await store.deleteEmailVerification(account.email).catch(() => {});
-      await audit('account_center_unbind_device', { deviceId: body && body.deviceId }, req, account.id);
+      await audit('account_center_unbind_device', { deviceId }, req, account.id);
       return sendJson(res, 200, { retcode: 0, message: '设备已解绑' });
     }
 
@@ -1285,8 +1377,9 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       if (!accountLimit.allowed) {
         return sendJson(res, 429, { retcode: 1, message: '该账号请求过于频繁，请稍后再试' });
       }
-      const code = await generateLoginCode(session.account);
-      const ttlMs = lcCfg.ttlMs || 300000;
+      const generated = await generateLoginCode(session.account);
+      const code = generated.code;
+      const ttlMs = generated.ttlMs;
       await audit('login_code_generate', { expiresInMs: ttlMs }, req, session.account.id);
       return sendJson(res, 200, { retcode: 0, data: { code, expiresInMs: ttlMs } });
     }
@@ -1338,7 +1431,12 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
           uid: account.id,
           expiresAt: Date.now() + 30 * 60 * 1000,
         });
-        const host = (config.turnstile && config.turnstile.hostname) || (req.headers && req.headers.host) || 'localhost';
+        // Never build the reset URL from the client-supplied Host header:
+        // it would let anyone who can trigger a reset mail poison the link.
+        const host =
+          normalizePublicHost(config.server && config.server.accessAddress) ||
+          normalizePublicHost(config.turnstile && config.turnstile.hostname) ||
+          'localhost';
         const resetUrl = `https://${host}/account/reset-password?token=${token}`;
         try {
           await sendPasswordResetEmail({ config, to: email, resetUrl });
@@ -1356,8 +1454,8 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       } catch (e) {
         return sendJson(res, 400, { retcode: 1, message: 'invalid request body' });
       }
-      const token = body && body.token;
-      const password = body && body.password;
+      const token = asString(body && body.token);
+      const password = asString(body && body.password);
       const reset = token ? await store.getPasswordReset(hashToken(token)) : null;
       if (!reset) {
         return sendJson(res, 400, { retcode: 1, message: '重置链接无效或已过期' });
@@ -1495,8 +1593,8 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
           return sendJson(res, 400, { retcode: 1, message: '人机验证未通过，请重试' });
         }
       }
-      const username = body && body.username;
-      const password = body && body.password;
+      const username = asString(body && body.username);
+      const password = asString(body && body.password);
       const admin = username ? await store.getAdminByName(username) : null;
       if (!admin) {
         return sendJson(res, 401, { retcode: 1, message: '用户名或密码错误' });
@@ -1509,7 +1607,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
         admin.lockLevel = 0;
         admin.failedLoginCount = 0;
       }
-      if (!verifyPassword(password || '', admin.passwordHash)) {
+      if (!passwordMatches(password, admin.passwordHash)) {
         admin.failedLoginCount = (admin.failedLoginCount || 0) + 1;
         const threshold = (config.lockout && config.lockout.threshold) || 5;
         if (admin.failedLoginCount >= threshold) {
@@ -1638,7 +1736,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       if (!account) {
         return sendJson(res, 404, { retcode: 1, message: 'account not found' });
       }
-      const password = body && body.password;
+      const password = asString(body && body.password);
       if (
         !password ||
         password.length < (regCfg.passwordMinLength || 8) ||
@@ -1671,9 +1769,9 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
         return sendJson(res, 404, { retcode: 1, message: 'account not found' });
       }
       if (action === 'ban') {
-        const duration = Number(body && body.durationMs) || 3600000;
+        const duration = clampInt(body && body.durationMs, 60000, 31536000000, 3600000);
         account.banUntil = Date.now() + duration;
-        account.banReason = (body && body.reason) || '管理员封禁';
+        account.banReason = asString(body && body.reason).slice(0, 255) || '管理员封禁';
         await gameDb.syncBan({ uid: Number(uid), reason: account.banReason, untilMs: account.banUntil }).catch(() => {});
       } else {
         account.banUntil = 0;
@@ -1718,7 +1816,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       if (!account) {
         return sendJson(res, 404, { retcode: 1, message: 'account not found' });
       }
-      const deviceId = body && body.deviceId;
+      const deviceId = asString(body && body.deviceId).slice(0, 128);
       account.boundDevices = (account.boundDevices || []).filter((d) => d.id !== deviceId);
       await store.updateAccount(account);
       await audit('admin_unbind_device', { admin: admin.username, deviceId }, req, uid);
@@ -1745,6 +1843,9 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       }
       await store.removeAccount(uid);
       await gameDb.deleteReservation(uid).catch(() => {});
+      if (account.banUntil && account.banUntil > Date.now()) {
+        await gameDb.syncUnban(uid).catch(() => {});
+      }
       await audit('admin_delete', { admin: admin.username }, req, uid);
       return sendJson(res, 200, { retcode: 0, message: 'OK' });
     }
@@ -1753,8 +1854,8 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     if (pathname === '/admins/audit' && method === 'GET') {
       const admin = await requireAdmin(req, res, ['admin', 'superadmin', 'auditor']);
       if (!admin) return;
-      const limit = Number(url.searchParams.get('limit')) || 100;
-      const offset = Number(url.searchParams.get('offset')) || 0;
+      const limit = clampInt(url.searchParams.get('limit'), 1, 500, 100);
+      const offset = clampInt(url.searchParams.get('offset'), 0, Number.MAX_SAFE_INTEGER, 0);
       const audit = await store.listAudit({ limit, offset });
       return sendJson(res, 200, { retcode: 0, data: { audit } });
     }
@@ -1790,9 +1891,9 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       } catch (e) {
         return sendJson(res, 400, { retcode: 1, message: 'invalid request body' });
       }
-      const count = Math.min(100, Math.max(1, Number(body && body.count) || 1));
-      const ttlDays = Math.min(365, Math.max(1, Number(body && body.ttlDays) || 30));
-      const maxUses = Math.min(100, Math.max(1, Number(body && body.maxUses) || 1));
+      const count = clampInt(body && body.count, 1, 100, 1);
+      const ttlDays = clampInt(body && body.ttlDays, 1, 365, 30);
+      const maxUses = clampInt(body && body.maxUses, 1, 100, 1);
       const note = body && typeof body.note === 'string' ? body.note.slice(0, 200) : null;
       if (admin.role !== 'superadmin') {
         const limit = (config.admin && config.admin.inviteDailyLimit) || 10;
@@ -1892,7 +1993,7 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
         return sendJson(res, 400, { retcode: 1, message: 'invalid request body' });
       }
       const username = decodeURIComponent(adminPasswordResetMatch[1]);
-      const password = body && body.password;
+      const password = asString(body && body.password);
       if (
         !password ||
         password.length < 8 ||
@@ -2055,8 +2156,9 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
       } catch (e) {
         return sendJson(res, 400, { retcode: 1, message: 'invalid request body' });
       }
-      const account = body && body.uid ? await store.getAccountById(body.uid) : null;
-      if (account && verifyToken(body.token, account.sessionKey)) {
+      const uid = asUidString(body && body.uid);
+      const account = uid ? await store.getAccountById(uid) : null;
+      if (account && verifyToken(asString(body && body.token), account.sessionKey)) {
         account.sessionKey = null;
         account.token = null;
         account.sessionKeyExpiresAt = 0;
@@ -2106,6 +2208,29 @@ function createRouter({ config, store, keys, state, gameDb, redis }) {
     }
 
     return sendCanned(res, 404, '{"retcode":404,"message":"Unknown request path"}');
+    } catch (e) {
+      // Keep the process alive and return a controlled 500 instead of an
+      // unhandled rejection (which would leave the client hanging).
+      logger.error('[sdk] request handler error:', (e && e.stack) || e);
+      if (res.headersSent) {
+        try {
+          res.end();
+        } catch (_) {
+          // response already gone
+        }
+      } else {
+        try {
+          sendJson(res, 500, { retcode: 1, message: 'internal server error' });
+        } catch (_) {
+          // Client disconnected while the error response was being written.
+          try {
+            res.destroy();
+          } catch (__) {
+            // socket already destroyed
+          }
+        }
+      }
+    }
   };
 }
 

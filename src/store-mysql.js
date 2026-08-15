@@ -1,6 +1,6 @@
 'use strict';
 
-const { hashToken, isHashed } = require('./token-utils');
+const { hashToken, isHashed, safeEqual, PREFIX } = require('./token-utils');
 
 function toMysqlDate(value) {
   const d = value instanceof Date ? value : new Date(value || Date.now());
@@ -44,6 +44,7 @@ class MySQLStore {
     });
     await this.ensureSchema();
     await this.normalizeTokens();
+    await this.normalizeSessions();
   }
 
   async close() {
@@ -352,6 +353,21 @@ class MySQLStore {
     }
   }
 
+  async normalizeSessions() {
+    for (const table of ['sdk_admin_sessions', 'sdk_web_sessions']) {
+      const [rows] = await this.pool.query(
+        `SELECT token FROM \`${table}\` WHERE token IS NOT NULL AND token NOT LIKE ?`,
+        [`${PREFIX}%`]
+      );
+      for (const row of rows) {
+        await this.pool.query(`UPDATE \`${table}\` SET token = ? WHERE token = ?`, [
+          hashToken(row.token),
+          row.token,
+        ]);
+      }
+    }
+  }
+
   async getSetting(key) {
     const [rows] = await this.pool.query('SELECT value FROM sdk_settings WHERE `key` = ?', [String(key)]);
     if (!rows.length) return null;
@@ -424,7 +440,12 @@ class MySQLStore {
       await conn.beginTransaction();
       const [rows] = await conn.query('SELECT * FROM sdk_invite_codes WHERE code_hash = ? FOR UPDATE', [String(codeHash)]);
       const doc = rows[0];
-      if (!doc || doc.status !== 'unused' || doc.used_count >= doc.max_uses) {
+      if (
+        !doc ||
+        doc.status !== 'unused' ||
+        doc.used_count >= doc.max_uses ||
+        Number(doc.expires_at) <= Date.now()
+      ) {
         await conn.rollback();
         return false;
       }
@@ -536,7 +557,7 @@ class MySQLStore {
       await conn.beginTransaction();
       const [rows] = await conn.query('SELECT * FROM sdk_login_codes WHERE username = ? FOR UPDATE', [String(username)]);
       const doc = rows[0];
-      if (!doc || doc.used_at || doc.code_hash !== hashToken(code) || doc.expires_at <= Date.now()) {
+      if (!doc || doc.used_at || !safeEqual(doc.code_hash, hashToken(code)) || doc.expires_at <= Date.now()) {
         await conn.rollback();
         return { ok: false, reason: 'not_found' };
       }
@@ -683,23 +704,24 @@ class MySQLStore {
   async createAdminSession({ token, adminUsername, expiresAt }) {
     await this.pool.query(
       'INSERT INTO sdk_admin_sessions (token, admin_username, expires_at, created_at) VALUES (?, ?, ?, ?)',
-      [token, adminUsername, expiresAt, toMysqlDate(new Date())]
+      [hashToken(token), adminUsername, expiresAt, toMysqlDate(new Date())]
     );
   }
 
   async getAdminSession(token) {
-    const [rows] = await this.pool.query('SELECT * FROM sdk_admin_sessions WHERE token = ?', [token]);
+    const hashed = hashToken(token);
+    const [rows] = await this.pool.query('SELECT * FROM sdk_admin_sessions WHERE token = ?', [hashed]);
     const doc = this.adminSessionRowToDoc(rows[0]);
     if (!doc) return null;
     if (doc.expiresAt <= Date.now()) {
-      await this.pool.query('DELETE FROM sdk_admin_sessions WHERE token = ?', [token]);
+      await this.pool.query('DELETE FROM sdk_admin_sessions WHERE token = ?', [hashed]);
       return null;
     }
     return doc;
   }
 
   async deleteAdminSession(token) {
-    await this.pool.query('DELETE FROM sdk_admin_sessions WHERE token = ?', [token]);
+    await this.pool.query('DELETE FROM sdk_admin_sessions WHERE token = ?', [hashToken(token)]);
   }
 
   webSessionRowToDoc(row) {
@@ -714,23 +736,24 @@ class MySQLStore {
   async createWebSession({ token, uid, expiresAt }) {
     await this.pool.query(
       'INSERT INTO sdk_web_sessions (token, uid, expires_at, created_at) VALUES (?, ?, ?, ?)',
-      [token, String(uid), expiresAt, toMysqlDate(new Date())]
+      [hashToken(token), String(uid), expiresAt, toMysqlDate(new Date())]
     );
   }
 
   async getWebSession(token) {
-    const [rows] = await this.pool.query('SELECT * FROM sdk_web_sessions WHERE token = ?', [token]);
+    const hashed = hashToken(token);
+    const [rows] = await this.pool.query('SELECT * FROM sdk_web_sessions WHERE token = ?', [hashed]);
     const doc = this.webSessionRowToDoc(rows[0]);
     if (!doc) return null;
     if (doc.expiresAt <= Date.now()) {
-      await this.pool.query('DELETE FROM sdk_web_sessions WHERE token = ?', [token]);
+      await this.pool.query('DELETE FROM sdk_web_sessions WHERE token = ?', [hashed]);
       return null;
     }
     return doc;
   }
 
   async deleteWebSession(token) {
-    await this.pool.query('DELETE FROM sdk_web_sessions WHERE token = ?', [token]);
+    await this.pool.query('DELETE FROM sdk_web_sessions WHERE token = ?', [hashToken(token)]);
   }
 
   passwordResetRowToDoc(row) {

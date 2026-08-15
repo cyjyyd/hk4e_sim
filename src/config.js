@@ -20,53 +20,73 @@ if (explicitConfigPath) {
 }
 
 // Sensitive values may be overridden by environment variables.
-if (process.env.SDK_LOG_LEVEL) {
-  config.log = { ...(config.log || {}), level: process.env.SDK_LOG_LEVEL };
+// Missing optional sections in config.json must not crash startup when an
+// environment override is present: materialize each section first.
+function section(name) {
+  if (!config[name] || typeof config[name] !== 'object' || Array.isArray(config[name])) {
+    config[name] = {};
+  }
+  return config[name];
 }
-if (process.env.TURNSTILE_SITE_KEY || process.env.SDK_TURNSTILE_SITE_KEY) {
-  config.turnstile.siteKey = process.env.TURNSTILE_SITE_KEY || process.env.SDK_TURNSTILE_SITE_KEY;
+function subsection(name, child) {
+  const parent = section(name);
+  if (!parent[child] || typeof parent[child] !== 'object' || Array.isArray(parent[child])) {
+    parent[child] = {};
+  }
+  return parent[child];
 }
-if (process.env.TURNSTILE_SECRET || process.env.SDK_TURNSTILE_SECRET_KEY) {
-  config.turnstile.secretKey = process.env.TURNSTILE_SECRET || process.env.SDK_TURNSTILE_SECRET_KEY;
+const env = process.env;
+if (env.SDK_LOG_LEVEL) {
+  section('log').level = env.SDK_LOG_LEVEL;
 }
-if (process.env.SDK_TURNSTILE_ENABLED !== undefined) {
-  config.turnstile.enabled = process.env.SDK_TURNSTILE_ENABLED !== 'false';
+if (env.TURNSTILE_SITE_KEY || env.SDK_TURNSTILE_SITE_KEY) {
+  section('turnstile').siteKey = env.TURNSTILE_SITE_KEY || env.SDK_TURNSTILE_SITE_KEY;
 }
-if (process.env.SDK_REDIS_PASSWORD) config.redis.password = process.env.SDK_REDIS_PASSWORD;
-if (process.env.SDK_MYSQL_HOST) config.mysql.host = process.env.SDK_MYSQL_HOST;
-if (process.env.SDK_MYSQL_PORT) config.mysql.port = Number(process.env.SDK_MYSQL_PORT);
-if (process.env.SDK_MYSQL_USER) config.mysql.user = process.env.SDK_MYSQL_USER;
-if (process.env.SDK_MYSQL_DATABASE) config.mysql.database = process.env.SDK_MYSQL_DATABASE;
-if (process.env.SDK_MYSQL_PASSWORD) config.mysql.password = process.env.SDK_MYSQL_PASSWORD;
-if (process.env.SDK_EMAIL_CONSOLE_MODE !== undefined) {
-  config.email.consoleMode = process.env.SDK_EMAIL_CONSOLE_MODE !== 'false';
+if (env.TURNSTILE_SECRET || env.SDK_TURNSTILE_SECRET_KEY) {
+  section('turnstile').secretKey = env.TURNSTILE_SECRET || env.SDK_TURNSTILE_SECRET_KEY;
 }
-if (process.env.SDK_EMAIL_TRANSPORT) config.email.transport = process.env.SDK_EMAIL_TRANSPORT;
-if (process.env.SDK_EMAIL_FROM) config.email.from = process.env.SDK_EMAIL_FROM;
-if (process.env.SDK_SMTP_HOST) config.email.smtp.host = process.env.SDK_SMTP_HOST;
-if (process.env.SDK_SMTP_PORT) config.email.smtp.port = Number(process.env.SDK_SMTP_PORT);
-if (process.env.SDK_SMTP_USER) config.email.smtp.user = process.env.SDK_SMTP_USER;
-if (process.env.SDK_SMTP_PASSWORD) config.email.smtp.password = process.env.SDK_SMTP_PASSWORD;
-if (process.env.SDK_SMTP_FROM) config.email.smtp.from = process.env.SDK_SMTP_FROM;
-if (process.env.SDK_RESEND_API_KEY) config.email.resend.apiKey = process.env.SDK_RESEND_API_KEY;
-if (process.env.SDK_MUIP_HOST) config.muip.host = process.env.SDK_MUIP_HOST;
-if (process.env.SDK_MUIP_PORT) config.muip.port = Number(process.env.SDK_MUIP_PORT);
-if (process.env.SDK_MUIP_REGION) config.muip.region = process.env.SDK_MUIP_REGION;
-if (process.env.SDK_MUIP_SIGN_SECRET) config.muip.signSecret = process.env.SDK_MUIP_SIGN_SECRET;
-if (process.env.SDK_MUIP_POLL_INTERVAL_MS) {
-  config.muip.pollIntervalMs = Number(process.env.SDK_MUIP_POLL_INTERVAL_MS);
+if (env.SDK_TURNSTILE_ENABLED !== undefined) {
+  section('turnstile').enabled = env.SDK_TURNSTILE_ENABLED !== 'false';
 }
-if (process.env.SDK_CF_ACCESS_ENABLED !== undefined) {
-  config.cloudflareAccess.enabled = process.env.SDK_CF_ACCESS_ENABLED !== 'false';
+if (env.SDK_REDIS_PASSWORD) section('redis').password = env.SDK_REDIS_PASSWORD;
+if (env.SDK_MYSQL_HOST) section('mysql').host = env.SDK_MYSQL_HOST;
+if (env.SDK_MYSQL_PORT) section('mysql').port = Number(env.SDK_MYSQL_PORT);
+if (env.SDK_MYSQL_USER) section('mysql').user = env.SDK_MYSQL_USER;
+if (env.SDK_MYSQL_DATABASE) section('mysql').database = env.SDK_MYSQL_DATABASE;
+if (env.SDK_MYSQL_PASSWORD) section('mysql').password = env.SDK_MYSQL_PASSWORD;
+if (env.SDK_EMAIL_CONSOLE_MODE !== undefined) {
+  section('email').consoleMode = env.SDK_EMAIL_CONSOLE_MODE !== 'false';
 }
-if (process.env.SDK_CF_ACCESS_TEAM_DOMAIN) config.cloudflareAccess.teamDomain = process.env.SDK_CF_ACCESS_TEAM_DOMAIN;
-if (process.env.SDK_CF_ACCESS_AUD) config.cloudflareAccess.aud = process.env.SDK_CF_ACCESS_AUD;
-if (process.env.SDK_CF_ACCESS_CLIENT_ID) config.cloudflareAccess.serviceTokenClientId = process.env.SDK_CF_ACCESS_CLIENT_ID;
-if (process.env.SDK_CF_ACCESS_CLIENT_SECRET) {
-  config.cloudflareAccess.serviceTokenClientSecret = process.env.SDK_CF_ACCESS_CLIENT_SECRET;
+if (env.SDK_EMAIL_TRANSPORT) section('email').transport = env.SDK_EMAIL_TRANSPORT;
+if (env.SDK_EMAIL_FROM) section('email').from = env.SDK_EMAIL_FROM;
+if (env.SDK_SMTP_HOST) subsection('email', 'smtp').host = env.SDK_SMTP_HOST;
+if (env.SDK_SMTP_PORT) subsection('email', 'smtp').port = Number(env.SDK_SMTP_PORT);
+if (env.SDK_SMTP_USER) subsection('email', 'smtp').user = env.SDK_SMTP_USER;
+if (env.SDK_SMTP_PASSWORD) subsection('email', 'smtp').password = env.SDK_SMTP_PASSWORD;
+if (env.SDK_SMTP_FROM) subsection('email', 'smtp').from = env.SDK_SMTP_FROM;
+if (env.SDK_RESEND_API_KEY) subsection('email', 'resend').apiKey = env.SDK_RESEND_API_KEY;
+if (env.SDK_MUIP_HOST) section('muip').host = env.SDK_MUIP_HOST;
+if (env.SDK_MUIP_PORT) section('muip').port = Number(env.SDK_MUIP_PORT);
+if (env.SDK_MUIP_REGION) section('muip').region = env.SDK_MUIP_REGION;
+if (env.SDK_MUIP_SIGN_SECRET) section('muip').signSecret = env.SDK_MUIP_SIGN_SECRET;
+if (env.SDK_MUIP_POLL_INTERVAL_MS) {
+  section('muip').pollIntervalMs = Number(env.SDK_MUIP_POLL_INTERVAL_MS);
 }
-if (process.env.SDK_MAINTENANCE_ENABLED !== undefined) {
-  config.maintenance.enabled = process.env.SDK_MAINTENANCE_ENABLED !== 'false';
+if (env.SDK_CF_ACCESS_ENABLED !== undefined) {
+  section('cloudflareAccess').enabled = env.SDK_CF_ACCESS_ENABLED !== 'false';
+}
+if (env.SDK_CF_ACCESS_TEAM_DOMAIN) {
+  section('cloudflareAccess').teamDomain = env.SDK_CF_ACCESS_TEAM_DOMAIN;
+}
+if (env.SDK_CF_ACCESS_AUD) section('cloudflareAccess').aud = env.SDK_CF_ACCESS_AUD;
+if (env.SDK_CF_ACCESS_CLIENT_ID) {
+  section('cloudflareAccess').serviceTokenClientId = env.SDK_CF_ACCESS_CLIENT_ID;
+}
+if (env.SDK_CF_ACCESS_CLIENT_SECRET) {
+  section('cloudflareAccess').serviceTokenClientSecret = env.SDK_CF_ACCESS_CLIENT_SECRET;
+}
+if (env.SDK_MAINTENANCE_ENABLED !== undefined) {
+  section('maintenance').enabled = env.SDK_MAINTENANCE_ENABLED !== 'false';
 }
 
 function resolve(p) {

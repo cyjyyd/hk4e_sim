@@ -95,8 +95,9 @@ async function setup() {
       },
     },
   };
-  const handler = createRouter({ config: testConfig, store, keys, state, gameDb: new FakeGameDb(), redis: null });
-  return { handler, store };
+  const gameDb = new FakeGameDb();
+  const handler = createRouter({ config: testConfig, store, keys, state, gameDb, redis: null });
+  return { handler, store, gameDb };
 }
 
 async function createInvite(store, code, maxUses = 1) {
@@ -406,4 +407,57 @@ test('invites can be revoked by hash id from admin list', async () => {
   const stored = invites.find((i) => String(i.codeHash).startsWith(invite.id));
   assert.ok(stored);
   assert.equal(stored.status, 'disabled');
+});
+
+test('registration rolls back account and reservation when invite consumption loses race', async () => {
+  const { handler, store, gameDb } = await setup();
+  await createInvite(store, 'RACE123');
+  const email = 'race@example.com';
+  const sent = await requestRegisterCode(handler, email, 'RACE123');
+  const code = codeFromLogs(sent.logs, email);
+  const token = await getRegToken(handler);
+
+  store.markInviteUsed = async () => false;
+
+  const reg = await callHandler(handler, {
+    method: 'POST',
+    path: '/authentication/register',
+    body: {
+      username: 'raceuser',
+      password: 'password123',
+      token,
+      email,
+      inviteCode: 'RACE123',
+      emailCode: code,
+      website: '',
+    },
+  });
+  assert.equal(reg.body.retcode, 1);
+  assert.match(reg.body.message, /邀请码/);
+  assert.equal(await store.getAccountByName('raceuser'), null);
+  assert.equal(gameDb.taken.size, 0);
+  const invite = await store.getInviteByCodeHash(hashToken('RACE123'));
+  assert.equal(invite.usedCount, 0);
+  assert.equal(invite.status, 'unused');
+});
+
+test('admin invite generation clamps count, ttl and maxUses', async () => {
+  const { handler, store } = await setup();
+  const gen = await callHandler(handler, {
+    method: 'POST',
+    path: '/admins/invites',
+    headers: { 'x-admin-token': 'test-admin-token' },
+    body: { count: 2.9, ttlDays: 0, maxUses: 999 },
+  });
+  assert.equal(gen.body.retcode, 0, JSON.stringify(gen.body));
+  assert.equal(gen.body.data.codes.length, 2);
+
+  const invites = await store.listInviteCodes();
+  for (const code of gen.body.data.codes) {
+    const invite = invites.find((i) => i.codeHash === hashToken(code));
+    assert.ok(invite, `invite ${code} not found`);
+    assert.equal(invite.maxUses, 100);
+    const days = (invite.expiresAt - Date.now()) / 86400000;
+    assert.ok(days > 0.9 && days <= 1.1, `unexpected ttl ${days} days`);
+  }
 });

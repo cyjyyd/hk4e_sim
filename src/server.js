@@ -30,6 +30,15 @@ async function main() {
   server.requestTimeout = httpCfg.requestTimeoutMs || 15000;
   server.headersTimeout = httpCfg.headersTimeoutMs || 8000;
   server.keepAliveTimeout = httpCfg.keepAliveTimeoutMs || 5000;
+  server.on('clientError', (err, socket) => {
+    logger.debug(`[sdk] client socket error: ${err.message}`);
+    if (socket && !socket.destroyed && socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    else if (socket && !socket.destroyed) socket.destroy();
+  });
+  server.on('error', (e) => {
+    logger.error(`[sdk] http server error: ${e.message}`);
+    process.exit(1);
+  });
 
   server.listen(config.server.bindPort, config.server.bindAddress, () => {
     logger.info(`[sdk] listening on http://${config.server.bindAddress}:${config.server.bindPort}`);
@@ -61,16 +70,45 @@ async function main() {
     (config.muip && config.muip.pollIntervalMs) || 10000
   );
 
+  let shuttingDown = false;
   const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info('[sdk] shutting down');
-    server.close(async () => {
+    if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections();
+    const finishCleanup = async () => {
       clearInterval(onlineCountTimer);
-      await gameDb.close().catch(() => {});
-      if (redis) await redis.quit().catch(() => {});
       antiCheatWatcher.stop();
-      process.exit(0);
+      try {
+        await gameDb.close();
+      } catch (e) {
+        logger.error('[sdk] gameDb close failed:', e.message);
+      }
+      try {
+        await store.close();
+      } catch (e) {
+        logger.error('[sdk] store close failed:', e.message);
+      }
+      if (redis) {
+        try {
+          await redis.quit();
+        } catch (e) {
+          logger.error('[sdk] redis quit failed:', e.message);
+        }
+      }
+    };
+    server.close(() => {
+      finishCleanup()
+        .catch((e) => {
+          logger.error('[sdk] shutdown cleanup failed:', (e && e.stack) || e);
+        })
+        .finally(() => process.exit(0));
     });
-    setTimeout(() => process.exit(1), 3000).unref();
+    setTimeout(() => {
+      logger.warn('[sdk] forced shutdown after timeout');
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+      process.exit(1);
+    }, 3000).unref();
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

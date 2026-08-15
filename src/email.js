@@ -30,6 +30,7 @@ async function deliver({ config, to, subject, text }) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ from, to, subject, text }),
+      signal: AbortSignal.timeout(8000),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -53,6 +54,9 @@ async function deliver({ config, to, subject, text }) {
         port: smtp.port || 465,
         secure: smtp.secure !== false,
         auth: smtp.user ? { user: smtp.user, pass: smtp.password } : undefined,
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 15000,
       });
     } else {
       transporter = nodemailer.createTransport({
@@ -61,17 +65,21 @@ async function deliver({ config, to, subject, text }) {
         path: emailCfg.sendmailPath || '/usr/sbin/sendmail',
       });
     }
-    await transporter.sendMail({
-      from:
-        emailCfg.from ||
-        (emailCfg.smtp && emailCfg.smtp.from) ||
-        (emailCfg.smtp && emailCfg.smtp.user) ||
-        'noreply@wdgenkit.local',
-      to,
-      subject,
-      text,
-    });
-    return { sent: true, transport };
+    try {
+      await transporter.sendMail({
+        from:
+          emailCfg.from ||
+          (emailCfg.smtp && emailCfg.smtp.from) ||
+          (emailCfg.smtp && emailCfg.smtp.user) ||
+          'noreply@wdgenkit.local',
+        to,
+        subject,
+        text,
+      });
+      return { sent: true, transport };
+    } finally {
+      if (typeof transporter.close === 'function') transporter.close();
+    }
   }
   if (transport === 'console' || (emailCfg.consoleMode !== false && transport === 'none')) {
     logger.info(`[email:console] to=${to} subject=${subject}\n${text}`);

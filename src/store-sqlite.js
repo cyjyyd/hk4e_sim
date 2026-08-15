@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { hashToken, isHashed } = require('./token-utils');
+const { hashToken, isHashed, safeEqual, PREFIX } = require('./token-utils');
 
 function parseJson(value, fallback) {
   if (value === null || value === undefined || value === '') return fallback;
@@ -65,6 +65,7 @@ class SQLiteStore {
     this.ensureSchema();
     this.migrateFromJson();
     this.normalizeTokens();
+    this.normalizeSessions();
   }
 
   ensureSchema() {
@@ -406,6 +407,18 @@ class SQLiteStore {
     }
   }
 
+  async normalizeSessions() {
+    const migrate = (table) => {
+      const rows = this.db.prepare(`SELECT token FROM ${table} WHERE token NOT LIKE ?`).all(`${PREFIX}%`);
+      const update = this.db.prepare(`UPDATE ${table} SET token = ? WHERE token = ?`);
+      for (const row of rows) {
+        update.run(hashToken(row.token), row.token);
+      }
+    };
+    migrate('admin_sessions');
+    migrate('web_sessions');
+  }
+
   async getSetting(key) {
     const row = this.db.prepare('SELECT value FROM settings WHERE setting_key = ?').get(String(key));
     if (!row) return null;
@@ -462,7 +475,12 @@ class SQLiteStore {
   async markInviteUsed(codeHash, uid) {
     const tx = this.db.transaction((code, playerUid) => {
       const doc = this.db.prepare('SELECT * FROM invite_codes WHERE code_hash = ?').get(code);
-      if (!doc || doc.status !== 'unused' || doc.used_count >= doc.max_uses) return false;
+      if (
+        !doc ||
+        doc.status !== 'unused' ||
+        doc.used_count >= doc.max_uses ||
+        Number(doc.expires_at) <= Date.now()
+      ) return false;
       const usedBy = parseJson(doc.used_by, []);
       usedBy.push(String(playerUid));
       const usedCount = doc.used_count + 1;
@@ -557,7 +575,7 @@ class SQLiteStore {
   async consumeLoginCode(username, code) {
     const consume = this.db.transaction((name, token) => {
       const doc = this.db.prepare('SELECT * FROM login_codes WHERE username = ?').get(name);
-      if (!doc || doc.used_at || doc.code_hash !== hashToken(token) || doc.expires_at <= Date.now()) {
+      if (!doc || doc.used_at || !safeEqual(doc.code_hash, hashToken(token)) || doc.expires_at <= Date.now()) {
         return { ok: false, reason: 'not_found' };
       }
       this.db.prepare('DELETE FROM login_codes WHERE username = ?').run(name);
@@ -687,21 +705,21 @@ class SQLiteStore {
 
   async createAdminSession({ token, adminUsername, expiresAt }) {
     this.db.prepare('INSERT INTO admin_sessions (token, admin_username, expires_at, created_at) VALUES (?, ?, ?, ?)')
-      .run(token, adminUsername, expiresAt, new Date().toISOString());
+      .run(hashToken(token), adminUsername, expiresAt, new Date().toISOString());
   }
 
   async getAdminSession(token) {
-    const doc = this.adminSessionRowToDoc(this.db.prepare('SELECT * FROM admin_sessions WHERE token = ?').get(token));
+    const doc = this.adminSessionRowToDoc(this.db.prepare('SELECT * FROM admin_sessions WHERE token = ?').get(hashToken(token)));
     if (!doc) return null;
     if (doc.expiresAt <= Date.now()) {
-      this.db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(token);
+      this.db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(hashToken(token));
       return null;
     }
     return doc;
   }
 
   async deleteAdminSession(token) {
-    this.db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(token);
+    this.db.prepare('DELETE FROM admin_sessions WHERE token = ?').run(hashToken(token));
   }
 
   webSessionRowToDoc(row) {
@@ -715,21 +733,21 @@ class SQLiteStore {
 
   async createWebSession({ token, uid, expiresAt }) {
     this.db.prepare('INSERT INTO web_sessions (token, uid, expires_at, created_at) VALUES (?, ?, ?, ?)')
-      .run(token, String(uid), expiresAt, new Date().toISOString());
+      .run(hashToken(token), String(uid), expiresAt, new Date().toISOString());
   }
 
   async getWebSession(token) {
-    const doc = this.webSessionRowToDoc(this.db.prepare('SELECT * FROM web_sessions WHERE token = ?').get(token));
+    const doc = this.webSessionRowToDoc(this.db.prepare('SELECT * FROM web_sessions WHERE token = ?').get(hashToken(token)));
     if (!doc) return null;
     if (doc.expiresAt <= Date.now()) {
-      this.db.prepare('DELETE FROM web_sessions WHERE token = ?').run(token);
+      this.db.prepare('DELETE FROM web_sessions WHERE token = ?').run(hashToken(token));
       return null;
     }
     return doc;
   }
 
   async deleteWebSession(token) {
-    this.db.prepare('DELETE FROM web_sessions WHERE token = ?').run(token);
+    this.db.prepare('DELETE FROM web_sessions WHERE token = ?').run(hashToken(token));
   }
 
   passwordResetRowToDoc(row) {

@@ -58,7 +58,12 @@ function fetchCertificates(teamDomain) {
         }
         let body = '';
         res.setEncoding('utf8');
-        res.on('data', (chunk) => (body += chunk));
+        res.on('data', (chunk) => {
+          body += chunk;
+          if (body.length > 64 * 1024) {
+            req.destroy(new Error('cert endpoint response too large'));
+          }
+        });
         res.on('end', () => {
           try {
             const parsed = JSON.parse(body);
