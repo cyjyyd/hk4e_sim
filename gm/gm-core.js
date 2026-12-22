@@ -148,6 +148,34 @@ function runSsh(sshCfg, command, timeoutMs) {
   });
 }
 
+function redactSecrets(config) {
+  const copy = {
+    ...config,
+    muip: { ...(config.muip || {}) },
+    mysql: { ...(config.mysql || {}) },
+    ssh: { ...(config.ssh || {}) },
+  };
+  if (copy.muip.signSecret) copy.muip.signSecret = '********';
+  if (copy.mysql.password) copy.mysql.password = '********';
+  if (copy.ssh.password) copy.ssh.password = '********';
+  return copy;
+}
+
+function keepSecret(next, prev) {
+  if (next === '********' || next === undefined || next === null) return prev || '';
+  return next;
+}
+
+function isReadOnlySql(sql) {
+  const text = String(sql || '').trim().replace(/;+\s*$/, '');
+  if (!/^(SELECT|SHOW|DESCRIBE|DESC)\b/i.test(text)) return false;
+  if (/;|--|\/\*|#/.test(text)) return false;
+  if (/\b(INTO\s+(OUTFILE|DUMPFILE)|LOAD_FILE\s*\(|SLEEP\s*\(|BENCHMARK\s*\(|GET_LOCK\s*\()/i.test(text)) {
+    return false;
+  }
+  return true;
+}
+
 function createGmApiHandler({ dataDir, readConfig, writeConfig, logger = console }) {
   const dataCache = new Map();
 
@@ -177,7 +205,7 @@ function createGmApiHandler({ dataDir, readConfig, writeConfig, logger = console
     const config = await readConfig();
 
     if (pathname === '/api/config' && req.method === 'GET') {
-      return sendJson(res, 200, { retcode: 0, data: config });
+      return sendJson(res, 200, { retcode: 0, data: redactSecrets(config) });
     }
     if (pathname === '/api/config' && req.method === 'POST') {
       let body;
@@ -187,18 +215,28 @@ function createGmApiHandler({ dataDir, readConfig, writeConfig, logger = console
         return sendJson(res, 400, { retcode: 1, message: 'invalid JSON' });
       }
       if (body.muip) {
-        config.muip = { ...DEFAULT_MUIP, ...config.muip, ...body.muip };
+        const nextMuip = { ...DEFAULT_MUIP, ...config.muip, ...body.muip };
+        nextMuip.signSecret = keepSecret(body.muip.signSecret, config.muip && config.muip.signSecret);
+        config.muip = nextMuip;
         const port = Number(config.muip.port);
         if (!Number.isInteger(port) || port < 1 || port > 65535) {
           return sendJson(res, 400, { retcode: 1, message: 'MUIP 端口无效' });
         }
       }
-      if (body.mysql) config.mysql = { ...DEFAULT_MYSQL, ...config.mysql, ...body.mysql };
-      if (body.ssh) config.ssh = { ...DEFAULT_SSH, ...config.ssh, ...body.ssh };
+      if (body.mysql) {
+        const nextMysql = { ...DEFAULT_MYSQL, ...config.mysql, ...body.mysql };
+        nextMysql.password = keepSecret(body.mysql.password, config.mysql && config.mysql.password);
+        config.mysql = nextMysql;
+      }
+      if (body.ssh) {
+        const nextSsh = { ...DEFAULT_SSH, ...config.ssh, ...body.ssh };
+        nextSsh.password = keepSecret(body.ssh.password, config.ssh && config.ssh.password);
+        config.ssh = nextSsh;
+      }
       if (body.bind) config.bind = { ...(config.bind || {}), ...body.bind };
       if (Array.isArray(body.templates)) config.templates = body.templates;
       await writeConfig(config);
-      return sendJson(res, 200, { retcode: 0, data: config });
+      return sendJson(res, 200, { retcode: 0, data: redactSecrets(config) });
     }
 
     if (pathname === '/api/test' && req.method === 'POST') {
@@ -407,7 +445,7 @@ function createGmApiHandler({ dataDir, readConfig, writeConfig, logger = console
         return sendJson(res, 400, { retcode: 1, message: 'invalid JSON' });
       }
       const sql = String(body.sql || '').trim();
-      if (!/^(SELECT|SHOW|DESCRIBE|DESC)\s/i.test(sql)) {
+      if (!isReadOnlySql(sql)) {
         return sendJson(res, 400, { retcode: 1, message: '只允许 SELECT / SHOW / DESCRIBE 查询' });
       }
       const mysqlCfg = { ...config.mysql, ...(body.mysql || {}) };
@@ -486,6 +524,8 @@ function createGmApiHandler({ dataDir, readConfig, writeConfig, logger = console
 module.exports = {
   createGmApiHandler,
   buildQuery,
+  isReadOnlySql,
+  redactSecrets,
   DEFAULT_MUIP,
   DEFAULT_MYSQL,
   DEFAULT_SSH,

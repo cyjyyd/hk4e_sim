@@ -301,6 +301,26 @@ class SQLiteStore {
     return this.db.prepare('SELECT * FROM accounts ORDER BY CAST(id AS INTEGER)').all().map((r) => this.rowToAccount(r));
   }
 
+  async searchAccounts(query, limit = 500) {
+    const cap = Math.min(1000, Math.max(1, Number(limit) || 500));
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) {
+      return this.db
+        .prepare('SELECT * FROM accounts ORDER BY CAST(id AS INTEGER) LIMIT ?')
+        .all(cap)
+        .map((r) => this.rowToAccount(r));
+    }
+    const like = `%${q.replace(/[%_]/g, '')}%`;
+    return this.db
+      .prepare(
+        `SELECT * FROM accounts
+         WHERE CAST(id AS TEXT) LIKE ? OR LOWER(username) LIKE ?
+         ORDER BY CAST(id AS INTEGER) LIMIT ?`
+      )
+      .all(like, like, cap)
+      .map((r) => this.rowToAccount(r));
+  }
+
   async nextId() {
     const row = this.db.prepare('SELECT COALESCE(MAX(CAST(id AS INTEGER)), 0) + 1 AS next_id FROM accounts').get();
     return Number(row.next_id);
@@ -470,6 +490,14 @@ class SQLiteStore {
 
   async listInviteCodes() {
     return this.db.prepare('SELECT * FROM invite_codes ORDER BY created_at DESC').all().map((r) => this.inviteRowToDoc(r));
+  }
+
+  async countInvitesCreatedBySince(username, sinceMs) {
+    const sinceIso = new Date(sinceMs).toISOString();
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS n FROM invite_codes WHERE created_by = ? AND created_at >= ?')
+      .get(String(username || ''), sinceIso);
+    return Number(row && row.n) || 0;
   }
 
   async markInviteUsed(codeHash, uid) {
@@ -776,6 +804,18 @@ class SQLiteStore {
 
   async deletePasswordReset(tokenHash) {
     this.db.prepare('DELETE FROM password_resets WHERE token_hash = ?').run(tokenHash);
+  }
+
+  async consumePasswordReset(tokenHash) {
+    const consume = this.db.transaction((hash) => {
+      const doc = this.passwordResetRowToDoc(
+        this.db.prepare('SELECT * FROM password_resets WHERE token_hash = ?').get(hash)
+      );
+      this.db.prepare('DELETE FROM password_resets WHERE token_hash = ?').run(hash);
+      if (!doc || doc.expiresAt <= Date.now()) return null;
+      return doc;
+    });
+    return consume(tokenHash);
   }
 
   async close() {

@@ -63,6 +63,7 @@
 | `SDK_MUIP_HOST/PORT/REGION/SIGN_SECRET` | MUIP 参数 |
 | `SDK_CF_ACCESS_*` | Cloudflare Access 参数 |
 | `SDK_ADMIN_TOKEN` | bootstrap 管理员 token |
+| `GM_TOKEN` | 独立 GM 工具 API token；未设置时进程启动会打印一次性 token |
 | `SDK_MAINTENANCE_ENABLED` | 维护模式开关 |
 
 ## 示例

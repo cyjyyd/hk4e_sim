@@ -21,12 +21,15 @@
 ## 网络与 TLS
 
 - 服务默认只监听 `::1`，公网入口由 nginx/Cloudflare Tunnel 终结 TLS；
-- `X-Forwarded-For`/`CF-Connecting-IP` 只信任回环来源；
+- `CF-Connecting-IP` 与 `X-Forwarded-For` 只信任回环来源；后者取反向代理追加的最后一跳，避免客户端伪造前缀；
 - 请求体上限 64KB，带请求/头/keep-alive 超时与连接数上限。
 
 ## 认证与防滥用
 
-- 密码使用 scrypt（兼容 bcrypt）；错误密码统一返回模糊提示；
+- 密码使用 scrypt（兼容 bcrypt）；登录失败统一返回模糊提示，避免用户名枚举；
+- `is_crypto=true` 时 RSA 解密失败直接拒绝，不再回退为明文口令；
+- 管理后台与账号中心页面对用户名、设备 ID、维护提示等动态字段做 HTML 转义；
+- 独立 GM 工具的 `/api/*` 需要 `GM_TOKEN`（或进程启动时打印的一次性 token）；
 - 连续失败触发账号锁定与指数退避；
 - 注册/登录/改密/发码均有 IP 与账号级限流；
 - 注册要求一次性 token + 蜜罐字段，可选域名白名单；

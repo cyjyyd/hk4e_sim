@@ -193,7 +193,7 @@ class CfAccessVerifier {
       return { ok: false, reason: 'aud mismatch' };
     }
     const nowSec = Math.floor(Date.now() / 1000);
-    if (payload.exp && nowSec >= payload.exp) return { ok: false, reason: 'jwt expired' };
+    if (!payload.exp || nowSec >= payload.exp) return { ok: false, reason: 'jwt expired' };
     if (payload.nbf && nowSec < payload.nbf) return { ok: false, reason: 'jwt not yet valid' };
     if (this.teamDomain) {
       const expectedIss = `https://${this.teamDomain}`;

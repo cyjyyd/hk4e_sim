@@ -429,13 +429,26 @@ function log(msg, cls) {
   while (box.children.length > 200) box.lastChild.remove();
 }
 
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function standaloneHeaders() {
+  if (GM_ADMIN) return {};
+  let token = sessionStorage.getItem('gm_token') || '';
+  if (!token) {
+    token = prompt('请输入 GM Token') || '';
+    if (token) sessionStorage.setItem('gm_token', token);
+  }
+  return token ? { 'X-GM-Token': token } : {};
+}
 async function api(path, opts) {
   const res = await fetch(API_BASE + path, Object.assign({}, opts, {
-    headers: Object.assign({}, AUTH, {'Content-Type':'application/json'}, (opts && opts.headers) || {})
+    headers: Object.assign({}, AUTH, standaloneHeaders(), {'Content-Type':'application/json'}, (opts && opts.headers) || {})
   }));
   const data = await res.json();
   if (GM_ADMIN && (res.status === 401 || (data && data.retcode === 1 && data.message === 'unauthorized'))) {
     location.href = '/admins/login';
+  }
+  if (!GM_ADMIN && res.status === 401) {
+    sessionStorage.removeItem('gm_token');
   }
   return data;
 }
@@ -481,7 +494,7 @@ async function loadData(file, datalistId) {
     const d = await api('/api/data/' + encodeURIComponent(file));
     if (d.retcode === 0) {
       id(datalistId).innerHTML = (d.data.items || [])
-        .map(x => `<option value="${x.id}">${x.name}</option>`)
+        .map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`)
         .join('');
     }
   } catch (e) { /* datalist optional */ }
@@ -802,13 +815,13 @@ async function runMysql() {
   const database = id('mysqlDb').value === 'config' ? mysql.configDB : mysql.userDB;
   const d = await api('/api/mysql/query', {method:'POST', body: JSON.stringify({mysql, database, sql: id('mysqlSql').value})});
   if (d.retcode !== 0) {
-    id('mysqlResult').innerHTML = '<span class="err">' + (d.message || '查询失败') + '</span>';
+    id('mysqlResult').innerHTML = '<span class="err">' + esc(d.message || '查询失败') + '</span>';
     return;
   }
   const rows = d.data.rows || [];
   const fields = d.data.fields || [];
-  const head = fields.map(f => `<th>${f}</th>`).join('');
-  const body = rows.slice(0, 200).map(r => '<tr>' + fields.map(f => `<td>${r[f] === null ? '' : String(r[f]).replace(/</g,'&lt;')}</td>`).join('') + '</tr>').join('');
+  const head = fields.map(f => `<th>${esc(f)}</th>`).join('');
+  const body = rows.slice(0, 200).map(r => '<tr>' + fields.map(f => `<td>${r[f] === null ? '' : esc(r[f])}</td>`).join('') + '</tr>').join('');
   id('mysqlResult').innerHTML = `<p class="muted">共 ${rows.length} 行</p><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
@@ -899,7 +912,7 @@ async function loadTemplates() {
   const d = await api('/api/templates');
   cfg.templates = d.data.templates || [];
   const sel = id('templateList');
-  sel.innerHTML = cfg.templates.map((t,i) => `<option value="${i}">${t.name || ('模板'+(i+1))}</option>`).join('');
+  sel.innerHTML = cfg.templates.map((t,i) => `<option value="${i}">${esc(t.name || ('模板'+(i+1)))}</option>`).join('');
 }
 
 async function saveTemplate() {

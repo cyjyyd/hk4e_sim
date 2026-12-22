@@ -261,6 +261,21 @@ class MySQLStore {
     return rows.map((row) => this.rowToAccount(row));
   }
 
+  async searchAccounts(query, limit = 500) {
+    const cap = Math.min(1000, Math.max(1, Number(limit) || 500));
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) {
+      const [rows] = await this.pool.query('SELECT * FROM sdk_accounts ORDER BY id LIMIT ?', [cap]);
+      return rows.map((row) => this.rowToAccount(row));
+    }
+    const like = `%${q.replace(/[%_]/g, '')}%`;
+    const [rows] = await this.pool.query(
+      'SELECT * FROM sdk_accounts WHERE CAST(id AS CHAR) LIKE ? OR LOWER(username) LIKE ? ORDER BY id LIMIT ?',
+      [like, like, cap]
+    );
+    return rows.map((row) => this.rowToAccount(row));
+  }
+
   async nextId() {
     const [rows] = await this.pool.query('SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM sdk_accounts');
     return Number(rows[0].next_id);
@@ -432,6 +447,14 @@ class MySQLStore {
   async listInviteCodes() {
     const [rows] = await this.pool.query('SELECT * FROM sdk_invite_codes ORDER BY created_at DESC');
     return rows.map((row) => this.inviteRowToDoc(row));
+  }
+
+  async countInvitesCreatedBySince(username, sinceMs) {
+    const [rows] = await this.pool.query(
+      'SELECT COUNT(*) AS n FROM sdk_invite_codes WHERE created_by = ? AND created_at >= ?',
+      [String(username || ''), toMysqlDate(sinceMs)]
+    );
+    return Number(rows[0] && rows[0].n) || 0;
   }
 
   async markInviteUsed(codeHash, uid) {
@@ -785,6 +808,27 @@ class MySQLStore {
 
   async deletePasswordReset(tokenHash) {
     await this.pool.query('DELETE FROM sdk_password_resets WHERE token_hash = ?', [tokenHash]);
+  }
+
+  async consumePasswordReset(tokenHash) {
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [rows] = await conn.query(
+        'SELECT * FROM sdk_password_resets WHERE token_hash = ? FOR UPDATE',
+        [tokenHash]
+      );
+      await conn.query('DELETE FROM sdk_password_resets WHERE token_hash = ?', [tokenHash]);
+      await conn.commit();
+      const doc = this.passwordResetRowToDoc(rows[0]);
+      if (!doc || doc.expiresAt <= Date.now()) return null;
+      return doc;
+    } catch (e) {
+      await conn.rollback().catch(() => {});
+      throw e;
+    } finally {
+      conn.release();
+    }
   }
 }
 

@@ -110,6 +110,7 @@ function dashboardPage() {
           fn();
         };
       }
+      function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
       async function showAccounts() {
         document.getElementById('content').innerHTML = '<h3>账号管理</h3><div class="toolbar"><input id="q" placeholder="搜索用户名/UID"><button onclick="loadAccounts()">搜索</button></div><table id="accounts"><thead><tr><th>UID</th><th>用户名</th><th>密码</th><th>锁定</th><th>封禁</th><th>操作</th></tr></thead><tbody></tbody></table>';
         await loadAccounts();
@@ -118,21 +119,20 @@ function dashboardPage() {
         const q = (document.getElementById('q')||{}).value || '';
         const d = await api('/admins/accounts' + (q ? '?search=' + encodeURIComponent(q) : ''));
         const tbody = document.querySelector('#accounts tbody');
-        if (d.retcode !== 0) { tbody.innerHTML = '<tr><td colspan="6">' + (d.message||'加载失败') + '</td></tr>'; return; }
+        if (d.retcode !== 0) { tbody.innerHTML = '<tr><td colspan="6">' + esc(d.message||'加载失败') + '</td></tr>'; return; }
         tbody.innerHTML = d.data.accounts.map(a => \`<tr>
-          <td>\${a.id}</td><td>\${a.username}</td><td>\${a.passwordSet?'是':'否'}</td><td>\${a.locked?'是':'否'}</td><td>\${a.banned?'是':'否'}</td>
+          <td>\${esc(a.id)}</td><td>\${esc(a.username)}</td><td>\${a.passwordSet?'是':'否'}</td><td>\${a.locked?'是':'否'}</td><td>\${a.banned?'是':'否'}</td>
           <td>
-            <button onclick="resetPw('\${a.id}')">改密</button>
-            <button onclick="ban('\${a.id}')">封禁</button>
-            <button onclick="unban('\${a.id}')">解封</button>
-            <button class="danger" onclick="del('\${a.id}')">删除</button>
+            <button onclick="resetPw('\${esc(a.id)}')">改密</button>
+            <button onclick="ban('\${esc(a.id)}')">封禁</button>
+            <button onclick="unban('\${esc(a.id)}')">解封</button>
+            <button class="danger" onclick="del('\${esc(a.id)}')">删除</button>
           </td></tr>\`).join('');
       };
       window.resetPw = async function(uid) { const p = prompt('新密码（8-64位，含字母数字）'); if(!p) return; const d = await api('/admins/accounts/'+uid+'/password', {method:'POST', body:JSON.stringify({password:p})}); alert(d.message||'OK'); await loadAccounts(); };
       window.ban = async function(uid) { const reason = prompt('封禁原因')||'admin'; const ms = Number(prompt('时长(毫秒)')||3600000); const d = await api('/admins/accounts/'+uid+'/ban', {method:'POST', body:JSON.stringify({reason, durationMs:ms})}); alert(d.message||'OK'); await loadAccounts(); };
       window.unban = async function(uid) { const d = await api('/admins/accounts/'+uid+'/unban', {method:'POST', body:'{}'}); alert(d.message||'OK'); await loadAccounts(); };
       window.del = async function(uid) { if(!confirm('确认删除 '+uid+'?')) return; const d = await api('/admins/accounts/'+uid, {method:'DELETE'}); alert(d.message||'OK'); await loadAccounts(); };
-      function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
       async function showInvites() {
         me = await api('/admins/me');
         const quota = me.data || {};
@@ -194,7 +194,7 @@ function dashboardPage() {
         const m = d.data.maintenance || {};
         document.getElementById('content').innerHTML = '<h3>维护模式</h3>' +
           '<label><input type="checkbox" id="m-enabled"' + (m.enabled?' checked':'') + '> 开启维护</label><br>' +
-          '<label>维护提示语</label><input id="m-message" value="' + (m.message||'') + '">' +
+          '<label>维护提示语</label><input id="m-message" value="' + esc(m.message||'') + '">' +
           '<label><input type="checkbox" id="m-game"' + (m.blockGameLogin===false?'':' checked') + '> 阻止游戏登录</label><br>' +
           '<label><input type="checkbox" id="m-reg"' + (m.blockRegister===false?'':' checked') + '> 阻止注册</label><br>' +
           '<label><input type="checkbox" id="m-account"' + (m.blockAccountCenter?' checked':'') + '> 阻止账号中心</label><br>' +
@@ -220,7 +220,7 @@ function dashboardPage() {
           return;
         }
         document.getElementById('content').innerHTML = '<h3>管理员</h3><table><thead><tr><th>用户名</th><th>角色</th><th>操作</th></tr></thead><tbody>' +
-          (d.data.admins||[]).map(a => '<tr><td>'+a.username+'</td><td>'+a.role+'</td><td><button onclick="setRole(\\''+a.username+'\\')">改角色</button><button class="danger" onclick="delAdmin(\\''+a.username+'\\')">删除</button></td></tr>').join('') + '</tbody></table>';
+          (d.data.admins||[]).map(a => '<tr><td>'+esc(a.username)+'</td><td>'+esc(a.role)+'</td><td><button onclick="setRole(\\''+esc(a.username)+'\\')">改角色</button><button class="danger" onclick="delAdmin(\\''+esc(a.username)+'\\')">删除</button></td></tr>').join('') + '</tbody></table>';
       }
       window.setRole = async function(u) { const role = prompt('角色(admin/superadmin/auditor)'); if(!role) return; const d = await api('/admins/admins/'+encodeURIComponent(u)+'/role', {method:'POST', body:JSON.stringify({role})}); alert(d.message||'OK'); await showAdmins(); };
       window.delAdmin = async function(u) { if(!confirm('删除管理员 '+u+'?')) return; const d = await api('/admins/admins/'+encodeURIComponent(u), {method:'DELETE'}); alert(d.message||'OK'); await showAdmins(); };
