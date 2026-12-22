@@ -67,6 +67,21 @@ class MongoDBStore {
     return docs.map((doc) => this.docToAccount(doc));
   }
 
+  async searchAccounts(query, limit = 500) {
+    const cap = Math.min(1000, Math.max(1, Number(limit) || 500));
+    const q = String(query || '').trim();
+    const filter = q
+      ? {
+          $or: [
+            { _id: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') } },
+            { username: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
+          ],
+        }
+      : {};
+    const docs = await this.accounts.find(filter).sort({ _id: 1 }).limit(cap).toArray();
+    return docs.map((doc) => this.docToAccount(doc));
+  }
+
   async nextId() {
     const docs = await this.accounts.find({}, { projection: { _id: 1 } }).toArray();
     let max = 0;
@@ -160,6 +175,16 @@ class MongoDBStore {
   async getInviteByCodeHash(codeHash) {
     const doc = await this.client.db(this.database).collection('invite_codes').findOne({ _id: String(codeHash) });
     return doc || null;
+  }
+
+  async countInvitesCreatedBySince(username, sinceMs) {
+    return this.client
+      .db(this.database)
+      .collection('invite_codes')
+      .countDocuments({
+        createdBy: String(username || ''),
+        createdAt: { $gte: new Date(sinceMs).toISOString() },
+      });
   }
 
   async listInviteCodes() {
@@ -476,6 +501,16 @@ class MongoDBStore {
 
   async deletePasswordReset(tokenHash) {
     await this.client.db(this.database).collection('password_resets').deleteOne({ _id: tokenHash });
+  }
+
+  async consumePasswordReset(tokenHash) {
+    const doc = await this.client
+      .db(this.database)
+      .collection('password_resets')
+      .findOneAndDelete({ _id: tokenHash });
+    const reset = doc && (doc.value !== undefined ? doc.value : doc);
+    if (!reset || reset.expiresAt <= Date.now()) return null;
+    return reset;
   }
 
   async close() {

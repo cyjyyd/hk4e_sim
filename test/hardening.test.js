@@ -6,7 +6,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { hashPassword, verifyPassword } = require('../src/password');
+const crypto = require('crypto');
+const { hashPassword, hashPasswordAsync, verifyPassword, verifyPasswordAsync } = require('../src/password');
+const { decryptPassword } = require('../src/crypto-utils');
+const { escapeHtml } = require('../src/html-escape');
+const { isReadOnlySql, redactSecrets } = require('../gm/gm-core');
+const { CfAccessVerifier } = require('../src/cf-access');
+const { resetPasswordPage } = require('../src/account-pages');
 const { hashToken, isHashed, safeEqual, verifyToken } = require('../src/token-utils');
 const { SQLiteStore } = require('../src/store-sqlite');
 const { AntiCheatWatcher } = require('../src/anti-cheat-watcher');
@@ -164,4 +170,98 @@ test('memory rate limiter cleans stale buckets', () => {
   assert.equal(limiter.buckets.size, 2);
   limiter.cleanup(0);
   assert.equal(limiter.buckets.size, 0);
+});
+
+test('async password hashing matches the sync verifier', async () => {
+  const stored = await hashPasswordAsync('Async-密码123');
+  assert.equal(await verifyPasswordAsync('Async-密码123', stored), true);
+  assert.equal(await verifyPasswordAsync('wrong-password', stored), false);
+  assert.equal(verifyPassword('Async-密码123', stored), true);
+});
+
+test('RSA password decrypt fails closed instead of falling back to ciphertext', () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const der = privateKey.export({ type: 'pkcs8', format: 'der' });
+  const encrypted = crypto.publicEncrypt(
+    { key: publicKey, padding: crypto.constants.RSA_PKCS1_PADDING },
+    Buffer.from('secret-pass', 'utf8')
+  ).toString('base64');
+  assert.equal(decryptPassword(encrypted, true, der), 'secret-pass');
+  assert.equal(decryptPassword(Buffer.alloc(16, 7).toString('base64'), true, der), '');
+  assert.equal(decryptPassword('plaintext', false, der), 'plaintext');
+});
+
+test('HTML escaping and reset page reject token injection', () => {
+  assert.equal(escapeHtml(`"><script>alert(1)</script>`), '&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;');
+  const html = resetPasswordPage('"><img src=x onerror=alert(1)>');
+  assert.equal(html.includes('"><img'), false);
+  assert.ok(html.includes('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;'));
+});
+
+test('GM SQL helper only allows read-only statements', () => {
+  assert.equal(isReadOnlySql('SELECT uid FROM t_player_uid'), true);
+  assert.equal(isReadOnlySql('SHOW TABLES'), true);
+  assert.equal(isReadOnlySql('SELECT * FROM t INTO OUTFILE "/tmp/x"'), false);
+  assert.equal(isReadOnlySql('SELECT SLEEP(5)'), false);
+  assert.equal(isReadOnlySql('SELECT 1; DROP TABLE t'), false);
+  assert.equal(isReadOnlySql('DELETE FROM t'), false);
+});
+
+test('GM config redacts stored secrets', () => {
+  const redacted = redactSecrets({
+    muip: { signSecret: 'muip-secret' },
+    mysql: { password: 'db-secret' },
+    ssh: { password: 'ssh-secret' },
+  });
+  assert.equal(redacted.muip.signSecret, '********');
+  assert.equal(redacted.mysql.password, '********');
+  assert.equal(redacted.ssh.password, '********');
+});
+
+test('CF Access JWT without exp is rejected', async () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const certPem = publicKey.export({ type: 'spki', format: 'pem' });
+  const verifier = new CfAccessVerifier({
+    cloudflareAccess: {
+      enabled: true,
+      aud: 'my-app-aud',
+      certs: [{ kid: 'k1', cert: certPem }],
+      allowInternal: false,
+    },
+  });
+  const b64url = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const header = b64url(JSON.stringify({ alg: 'RS256', kid: 'k1' }));
+  const payload = b64url(JSON.stringify({ aud: 'my-app-aud' }));
+  const sig = crypto.sign('RSA-SHA256', Buffer.from(`${header}.${payload}`), privateKey);
+  const jwt = `${header}.${payload}.${b64url(sig)}`;
+  const result = await verifier.check({
+    socket: { remoteAddress: '203.0.113.10' },
+    headers: { 'cf-access-jwt': jwt },
+  });
+  assert.equal(result.ok, false);
+});
+
+test('SQLite store can search accounts and consume password reset tokens once', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-search-reset-'));
+  const store = new SQLiteStore(path.join(dir, 'accounts.db'));
+  try {
+    await store.init();
+    await store.createAccount({ id: 100000001, username: 'alpha', passwordHash: hashPassword('password123') });
+    await store.createAccount({ id: 100000002, username: 'beta', passwordHash: hashPassword('password123') });
+    const found = await store.searchAccounts('alp', 10);
+    assert.equal(found.length, 1);
+    assert.equal(found[0].username, 'alpha');
+    await store.createPasswordReset({
+      tokenHash: hashToken('reset-token'),
+      uid: 100000001,
+      expiresAt: Date.now() + 60000,
+    });
+    const first = await store.consumePasswordReset(hashToken('reset-token'));
+    const second = await store.consumePasswordReset(hashToken('reset-token'));
+    assert.equal(first.uid, '100000001');
+    assert.equal(second, null);
+  } finally {
+    await store.close().catch(() => {});
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

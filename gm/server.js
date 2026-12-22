@@ -3,6 +3,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { createGmApiHandler, DEFAULT_MUIP, DEFAULT_MYSQL, DEFAULT_SSH } = require('./gm-core');
 
 const ROOT = __dirname;
@@ -55,9 +56,28 @@ const { handleApi } = createGmApiHandler({
   writeConfig,
 });
 
+const GM_TOKEN = process.env.GM_TOKEN || crypto.randomBytes(16).toString('hex');
+
+function timingSafeEqualStr(a, b) {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function gmAuthorized(req) {
+  const header = (req.headers && (req.headers['x-gm-token'] || req.headers.authorization)) || '';
+  const token = String(header).replace(/^Bearer\s+/i, '').trim();
+  return timingSafeEqualStr(token, GM_TOKEN);
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
+    if (!gmAuthorized(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ retcode: 1, message: 'unauthorized' }));
+    }
     return handleApi(req, res, url);
   }
   if (url.pathname === '/' || url.pathname === '/index.html') {
@@ -84,6 +104,9 @@ const config = readConfig();
 server.listen(config.bind.port, config.bind.host, () => {
   const url = `http://${config.bind.host}:${config.bind.port}`;
   console.log(`WDGenKit GM 工具已启动: ${url}`);
+  if (!process.env.GM_TOKEN) {
+    console.log(`GM Token（本次进程有效，可用 GM_TOKEN 覆盖）: ${GM_TOKEN}`);
+  }
   const openCmd =
     process.platform === 'win32'
       ? `start "" "${url}"`

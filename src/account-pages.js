@@ -1,6 +1,7 @@
 'use strict';
 
 const { pageShell } = require('./web-theme');
+const { escapeHtml } = require('./html-escape');
 
 function shell(title, body, script) {
   return pageShell(title, body, script);
@@ -70,12 +71,13 @@ function accountDashboardPage(config) {
      const h={'Content-Type':'application/json','Authorization':'Bearer '+token};
      let tsToken='';function onTurnstileToken(t){tsToken=t;}function onTurnstileExpired(){tsToken='';}function tsPayload(extra){if(!tsToken)return null;return Object.assign({turnstile:tsToken},extra||{});}function tsReset(){if(window.turnstile)window.turnstile.reset();tsToken='';}
      async function api(p,o={}){return fetch(p,{...o,headers:{...h,...(o.headers||{})}}).then(r=>r.json());}
+     function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
      async function load(){
        const me=await api('/account/me');
        if(me.retcode!==0){location.href='/account/login';return;}
-       document.getElementById('info').innerHTML='<p>UID：<b>'+me.data.account.uid+'</b>｜用户名：'+me.data.account.username+'｜邮箱：'+(me.data.account.email||'未绑定')+'</p>';
+       document.getElementById('info').innerHTML='<p>UID：<b>'+esc(me.data.account.uid)+'</b>｜用户名：'+esc(me.data.account.username)+'｜邮箱：'+esc(me.data.account.email||'未绑定')+'</p>';
        const dev=me.data.account.boundDevices||[];
-       document.getElementById('devices').querySelector('tbody').innerHTML=dev.map(d=>'<tr><td>'+d.id+'</td><td>'+new Date(d.firstSeen).toLocaleString()+'</td><td><button onclick="unbind(\\''+d.id+'\\')">解绑</button></td></tr>').join('')||'<tr><td colspan="3">无</td></tr>';
+       document.getElementById('devices').querySelector('tbody').innerHTML=dev.map(d=>'<tr><td>'+esc(d.id)+'</td><td>'+esc(new Date(d.firstSeen).toLocaleString())+'</td><td><button onclick="unbind(\\''+esc(d.id)+'\\')">解绑</button></td></tr>').join('')||'<tr><td colspan="3">无</td></tr>';
      }
      function countdown(btn,label){let left=60;btn.disabled=true;const timer=setInterval(()=>{btn.textContent='重新发送('+left+'s)';if(left<=0){clearInterval(timer);btn.disabled=false;btn.textContent=label;}left--;},1000);}
      document.getElementById('pw').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,m=document.getElementById('pwMsg');const body=tsPayload({oldPassword:f.oldPassword.value,newPassword:f.newPassword.value,emailCode:f.emailCode.value.trim()});if(!body){m.className='msg err';m.textContent='请先完成人机验证';return;}const d=await api('/account/change-password',{method:'POST',body:JSON.stringify(body)});m.className='msg '+(d.retcode===0?'ok':'err');m.textContent=d.message||'OK';tsReset();if(d.retcode===0)load();});
@@ -121,7 +123,7 @@ function forgotPasswordPage(config) {
 
 function resetPasswordPage(token) {
   return shell('WDGenKit · 重置密码', `<div class="card narrow"><h1>重置密码</h1>
-    <form id="reset"><input type="hidden" name="token" value="${token}">
+    <form id="reset"><input type="hidden" name="token" value="${escapeHtml(token)}">
     <label>新密码（8-64位，含字母和数字）</label><input name="password" type="password" required><button type="submit" class="full">重置密码</button></form>
     <div id="msg" class="msg"></div><p><a href="/">返回主页</a> ｜ <a href="/account/login">返回登录</a></p></div>`,
     `document.getElementById('reset').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,m=document.getElementById('msg');const d=await fetch('/authentication/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:f.token.value,password:f.password.value})}).then(r=>r.json());m.className='msg '+(d.retcode===0?'ok':'err');m.textContent=d.message||'OK';if(d.retcode===0)setTimeout(()=>location.href='/account/login',1500);});`);

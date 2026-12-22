@@ -7,11 +7,17 @@ const { logger } = require('./logger');
 
 function loadKeys(keysPath) {
   const read = (name) => fs.readFileSync(path.join(keysPath, name));
+  const signingKey = read('SigningKey.der');
   const keys = {
     dispatchKey: read('dispatchKey.bin'),
     dispatchSeed: read('dispatchSeed.bin'),
     authPrivateKey: read('auth_private-key.der'),
-    signingKey: read('SigningKey.der'),
+    signingKey,
+    signingPrivateKey: crypto.createPrivateKey({
+      key: signingKey,
+      format: 'der',
+      type: 'pkcs8',
+    }),
     gameKeys: new Map(),
   };
   const gameDir = path.join(keysPath, 'game_keys');
@@ -32,24 +38,34 @@ function xorBytes(data, key) {
   return out;
 }
 
-function decryptPassword(password, isCrypto, signingKeyDer) {
+function decryptPassword(password, isCrypto, signingKeyDer, signingPrivateKey) {
   if (!isCrypto) return password;
   if (typeof password !== 'string' || password.length === 0) return '';
   try {
-    const key = crypto.createPrivateKey({
-      key: signingKeyDer,
-      format: 'der',
-      type: 'pkcs8',
-    });
+    const key =
+      signingPrivateKey ||
+      crypto.createPrivateKey({
+        key: signingKeyDer,
+        format: 'der',
+        type: 'pkcs8',
+      });
+    const cipher = Buffer.from(password, 'base64');
+    const modulusBits =
+      (key.asymmetricKeyDetails && key.asymmetricKeyDetails.modulusLength) || 2048;
+    if (cipher.length !== modulusBits / 8) {
+      logger.warn('[crypto] RSA password decrypt failed');
+      return '';
+    }
     const decrypted = crypto.privateDecrypt(
       { key, padding: crypto.constants.RSA_PKCS1_PADDING },
-      Buffer.from(password, 'base64')
+      cipher
     );
     return decrypted.toString('utf8');
   } catch (e) {
-    // Fall back to plaintext for compatibility (matches old server behavior).
-    logger.warn('[crypto] RSA password decrypt failed, falling back to plaintext:', e.message);
-    return password;
+    // Fail closed: treating ciphertext as a password would skip RSA and
+    // could leak decrypt diagnostics that help an attacker probe the key.
+    logger.warn('[crypto] RSA password decrypt failed');
+    return '';
   }
 }
 
